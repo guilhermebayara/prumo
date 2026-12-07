@@ -10,9 +10,9 @@ Oficina e Review são apps separados com base comum: casca de Mac, adaptador de 
 
 ## De onde parte
 
-- Este repo (guilhermebayara/torno) é o oficial e é construído do zero (Gui, 07/12). Torno é o nome atual do projeto e o maior candidato a nome final.
+- Este repo (guilhermebayara/torno) é o oficial; a construção acontece aqui (Gui, 07/12). Torno é o nome atual do projeto e o maior candidato a nome final.
 - Conceito em guilhermebayara/oficinateste (local em ~/Developer/oficinateste): protótipo feito no Antigravity em 06/12, app web em Vite e React com fila, receitas editáveis exportáveis em JSON, histórico e visual inspirado no macOS. As receitas iniciais estão em src/data/recipes.ts. Há também a branch cursor/torno-v1-1-hardening, de um teste no Cursor.
-- O oficinateste foi a exploração: serve de referência de leitura, sem código trazido de lá (Gui, 07/12). A pasta Torno do Mac é clone deste repo.
+- O oficinateste foi a exploração. Fazer do zero ou reaproveitar algo de lá é decisão do coordenador, pelo melhor resultado final e nunca pelo menor esforço de código (Gui, 07/12, mesma regra do Review). A pasta Torno do Mac é clone deste repo.
 - Issue antiga GUI-333 no Linear, só leitura.
 - A casca de Mac ainda não foi escolhida.
 
