@@ -8,6 +8,8 @@ Nas palavras do Gui:
 
 > Prumo, conceito de telas (07/12). A base é a Bancada com toques das Estações: uma janela com a lista no centro e o painel de ajustes completos à direita, por arquivo e por grupo, pensada para power user. Arquivo avulso é caso de primeira classe e abre direto nos ajustes, com antes e depois. O raio-x é agrupado por motivo, e a linha de etapas no topo só indica onde o lote está. A barra lateral é feita de lugares: Na bancada e Destinos (pendrive ao vivo, Prontos, Cliente), e arrastar o lote para um destino entrega. As receitas ficam numa biblioteca em janela própria (⇧⌘R), e o histórico também (⌘Y). O editor de receita é um formulário com Avançado, e o comando ffmpeg fica recolhido por padrão. Um ajuste feito à mão vale só para o lote, e o histórico oferece salvá-lo como perfil. Link: https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4 (página Telas · Bancada)
 
+Sobre a identidade, nas palavras do Gui: "é a proposta da página Telas · Bancada". Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora.
+
 Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro.
 
 ## 07/12/2026 (Gui, nome)

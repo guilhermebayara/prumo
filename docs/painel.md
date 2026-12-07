@@ -7,7 +7,7 @@ Atualizado: 07/12/2026, 17h55 (conceito de telas).
 
 - Entrou como produto em 07/12 (código OFI no projetos.md do gestao). Antes era exploração fora do fluxo (GUI-333).
 - Repo oficial guilhermebayara/prumo (renomeado de torno). O oficinateste, feito no Antigravity em 06/12, foi a exploração; o que reaproveitar de lá o coordenador decide pelo melhor resultado final.
-- Nome fechado: Prumo (Gui, 07/12). Conceito de telas escolhido: a Bancada com toques das Estações (docs/briefs/telas.md; artefato https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Telas · Bancada).
+- Nome fechado: Prumo (Gui, 07/12). Identidade escolhida: Fio de latão. Conceito de telas escolhido: a Bancada com toques das Estações (docs/briefs/telas.md; artefato https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Telas · Bancada).
 - Em espera: o Review vem primeiro (Gui, 07/12).
 
 ## Decisões que pesam agora
