@@ -2,6 +2,11 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 07/12/2026 (Gui, começar a construir)
+
+- O Prumo começa a ser construído agora, sem esperar o Review. Nas palavras do Gui: "merge feito. podemos começar a construir o prumo", depois do merge dos PRs 5 e 6. Muda a ordem anterior, "Review primeiro".
+- A casca de Mac já foi decidida pelo Gui no Review e vale aqui por ser base comum: SwiftUI nativo, macOS 27 no mínimo, casca desenhada pelo app dentro do universo do Mac, menus do sistema, bilíngue em inglês e português do Brasil pelo idioma do sistema (docs/decisoes.md e docs/briefs/casca-mac.md do guilhermebayara/review).
+
 ## 07/12/2026 (Gui, conceito de telas)
 
 Nas palavras do Gui:
@@ -10,7 +15,7 @@ Nas palavras do Gui:
 
 Sobre a identidade, nas palavras do Gui: "é a proposta da página Telas · Bancada". Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora.
 
-Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro.
+Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro (mudou na entrada acima).
 
 ## 07/12/2026 (Gui, nome)
 
