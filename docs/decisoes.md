@@ -2,6 +2,14 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 07/12/2026 (Gui, ambientes)
+
+Nas palavras do Gui:
+
+> Ambientes do Prumo (07/12/2026). Navegação: trilho fino de ícones à esquerda da barra lateral de lugares, só no Prumo (o Review segue com a casca atual). O trilho troca o espaço inteiro: barra lateral e painel mostram só o que o ambiente pede. Ambientes: Bancada (geral), Comprimir, Converter, Pendrive, Entrega, Compactar, com ⌘1 a ⌘6. Receitas favoritas ficam no trilho abaixo dos ambientes: um clique abre o ambiente com a receita marcada, e soltar arquivos nela já põe na fila. Telão não é ambiente: MPEG-4 para telão é uma receita favorita no Converter. Ambiente é um recorte da Bancada com receita padrão. O lote é o mesmo objeto, ⌘1 leva para a Bancada sem perder nada, e ajustes feitos fora do recorte aparecem avisados. Ambientes podem se sobrepor (HEIC para JPEG está em Comprimir e em Converter): o foco organiza a tela e não limita o uso. Cada ambiente pode abrir em janela pequena (⌥⌘ e o número), sempre na frente. Referência: https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Ambientes, linha A.
+
+Pontos para a construção em docs/briefs/ambientes.md. Entra depois da primeira fatia.
+
 ## 07/12/2026 (Gui, ícone)
 
 Texto do Gui, como ele escreveu:
