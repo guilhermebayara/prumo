@@ -1,6 +1,11 @@
-# Decisões: Oficina
+# Decisões: Prumo
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
+
+## 07/12/2026 (Gui, nome)
+
+- O nome do app é Prumo. Nas palavras do Gui: "o nome será prumo". O repo passou de torno para guilhermebayara/prumo. Torno, que era o maior candidato, e Oficina, nome de trabalho, saem; as entradas abaixo ficam com os nomes da época.
+- Identidade: o app tem comportamento de Mac, mas identidade própria, derivada do seu conceito, conversando com o Mac e com a suíte de apps (Review). O conceito visual e das telas está no projeto de chats.
 
 ## 07/12/2026 (Gui, funções do Torno)
 

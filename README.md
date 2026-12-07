@@ -1,3 +1,3 @@
-# Torno
+# Prumo
 
-Repo oficial da Oficina. Regras em CLAUDE.md.
+Repo oficial do Prumo. Regras em CLAUDE.md.
