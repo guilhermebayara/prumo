@@ -2,6 +2,10 @@
 
 Escolhido pelo Gui em 07/12/2026, no projeto de chats. Artefato: https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4 (página Telas · Bancada). A decisão, nas palavras dele, está em docs/decisoes.md; este brief só organiza os pontos para a construção.
 
+## Identidade
+
+Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora. Detalhe na página Identidade do mesmo artefato.
+
 ## A base
 
 A Bancada com toques das Estações: uma janela com a lista no centro e o painel de ajustes completos à direita, por arquivo e por grupo. Pensada para power user.
