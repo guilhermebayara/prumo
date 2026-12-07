@@ -25,9 +25,12 @@ public enum Imagem {
         else { throw .naoAbriu }
 
         let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        let xmp = CGImageSourceCopyMetadataAtIndex(fonte, 0, nil)
+        // GPS pode vir só no XMP (um PNG exportado por outro app, por exemplo).
         let gps = props[kCGImagePropertyGPSDictionary] != nil
+            || xmp.flatMap { CGImageMetadataCopyTagMatchingImageProperty($0, kCGImagePropertyGPSDictionary, kCGImagePropertyGPSLatitude) } != nil
         let exif = props[kCGImagePropertyExifDictionary] != nil
-        let iptc = props[kCGImagePropertyIPTCDictionary] != nil
+        let iptc = props[kCGImagePropertyIPTCDictionary] != nil || xmpAlemDoTecnico(xmp)
         let orientacao = props[kCGImagePropertyOrientation] as? Int ?? 1
 
         return FichaDeImagem(
@@ -41,6 +44,21 @@ public enum Imagem {
             perfilDeCor: props[kCGImagePropertyProfileName] as? String,
             giradaEmMetadado: orientacao != 1
         )
+    }
+
+    /// Campos que só descrevem os pixels e não dizem nada de quem, onde ou com quê.
+    static let camposTecnicos: Set<String> = [
+        "Orientation", "XResolution", "YResolution", "ResolutionUnit",
+        "PixelXDimension", "PixelYDimension", "ColorSpace",
+    ]
+
+    /// Diz se o XMP traz algum campo além dos técnicos.
+    static func xmpAlemDoTecnico(_ xmp: CGImageMetadata?) -> Bool {
+        guard let xmp, let tags = CGImageMetadataCopyTags(xmp) as? [CGImageMetadataTag] else { return false }
+        return tags.contains { tag in
+            let nome = CGImageMetadataTagCopyName(tag) as String? ?? ""
+            return !camposTecnicos.contains(nome)
+        }
     }
 
     /// Codifica a imagem com os ajustes e devolve os bytes do arquivo de saída. A orientação em
@@ -110,10 +128,24 @@ public enum Imagem {
         ] as CFDictionary)
     }
 
-    /// Confere uma saída gravada: abre como imagem, no formato e nas medidas esperadas.
-    static func conferir(_ url: URL, formato: FormatoDeImagem, maiorLado: Int) -> Bool {
-        guard let lida = try? Imagem.ficha(de: url) else { return false }
-        // O ImageIO pode arredondar o lado reduzido em um pixel.
-        return lida.formato == formato && abs(lida.maiorLado - maiorLado) <= 1
+    /// Confere uma saída gravada: o disco guardou exatamente os bytes codificados, eles abrem
+    /// como imagem completa no formato esperado, e o maior lado não passa do limite.
+    static func conferir(_ url: URL, dados: Data, formato: FormatoDeImagem, maiorLado: Int) -> Bool {
+        guard let gravado = try? Data(contentsOf: url, options: .uncached), gravado == dados else { return false }
+        return conferir(dados: gravado, formato: formato, maiorLado: maiorLado)
+    }
+
+    /// A parte da conferência que olha só os bytes: decodifica a imagem inteira.
+    static func conferir(dados: Data, formato: FormatoDeImagem, maiorLado: Int) -> Bool {
+        guard let fonte = CGImageSourceCreateWithData(dados as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetStatus(fonte) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(fonte, 0) == .statusComplete,
+              let tipo = CGImageSourceGetType(fonte) as String?,
+              FormatoDeImagem(identificadorDeTipo: tipo) == formato,
+              let imagem = CGImageSourceCreateImageAtIndex(fonte, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return false }
+        // O ImageIO pode arredondar o lado reduzido para baixo em um pixel, nunca para cima.
+        let lado = max(imagem.width, imagem.height)
+        return lado <= maiorLado && lado >= maiorLado - 1
     }
 }
