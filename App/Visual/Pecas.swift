@@ -6,6 +6,7 @@ import SwiftUI
 
 enum Medidas {
     static let linhaDoTopo: CGFloat = 52
+    static let larguraDoTrilho: CGFloat = 56
     static let larguraDaBarraLateral: CGFloat = 210
     static let larguraDoPainel: CGFloat = 340
     static let linhaDeEtapas: CGFloat = 34

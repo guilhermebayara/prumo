@@ -70,9 +70,16 @@ public struct Receita: Sendable, Identifiable, Hashable {
     private let resumoPortugues: String
     private let resumoIngles: String
     public let ajustes: AjustesDeImagem
+    /// O ambiente onde a receita mora: a favorita abre nele.
+    public let ambiente: Ambiente
+    /// Sigla em latão no trilho, quando a receita é favorita.
+    public let sigla: String
 
-    public init(id: String, nome: (String, String), resumo: (String, String), ajustes: AjustesDeImagem) {
+    public init(id: String, nome: (String, String), resumo: (String, String), ajustes: AjustesDeImagem,
+                ambiente: Ambiente = .bancada, sigla: String = "") {
         self.id = id
+        self.ambiente = ambiente
+        self.sigla = sigla
         nomePortugues = nome.0
         nomeIngles = nome.1
         resumoPortugues = resumo.0
@@ -104,24 +111,38 @@ public enum CatalogoDeReceitas {
         id: "memorias",
         nome: ("Memórias", "Memórias"),
         resumo: ("Fotos até 2400 px, com as datas", "Photos up to 2,400 px, dates kept"),
-        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 82, ladoMaximo: 2400, metadados: .manter)
+        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 82, ladoMaximo: 2400, metadados: .manter),
+        ambiente: .comprimir,
+        sigla: "MEM"
     )
 
     public static let bsurda = Receita(
         id: "bsurda",
         nome: ("@bsurda", "@bsurda"),
         resumo: ("Imagens para o site, em WebP", "Images for the website, in WebP"),
-        ajustes: AjustesDeImagem(formato: .webp, qualidade: 84, ladoMaximo: 1920, metadados: .remover)
+        ajustes: AjustesDeImagem(formato: .webp, qualidade: 84, ladoMaximo: 1920, metadados: .remover),
+        ambiente: .comprimir,
+        sigla: "BS"
     )
 
     public static let heicParaJPEG = Receita(
         id: "heic-jpeg",
         nome: ("HEIC para JPEG", "HEIC to JPEG"),
         resumo: ("Fotos de convidados e clientes", "Photos from guests and clients"),
-        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 90, ladoMaximo: nil, metadados: .manter, soHEIC: true)
+        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 90, ladoMaximo: nil, metadados: .manter, soHEIC: true),
+        ambiente: .converter,
+        sigla: "JPG"
     )
 
     public static let todas: [Receita] = [memorias, bsurda, heicParaJPEG]
+
+    /// Favoritas de quem nunca escolheu: as duas receitas de uso do Gui.
+    public static let favoritasPadrao = [memorias.id, bsurda.id]
+
+    /// As receitas que moram num ambiente. A Bancada vê todas.
+    public static func doAmbiente(_ ambiente: Ambiente) -> [Receita] {
+        ambiente == .bancada ? todas : todas.filter { $0.ambiente == ambiente || ($0.ajustes.soHEIC && ambiente == .comprimir) }
+    }
 
     public static func receita(id: String?) -> Receita? {
         guard let id else { return nil }

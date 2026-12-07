@@ -2,6 +2,10 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 07/12/2026 (Gui, trilho)
+
+- Pendrive, Entrega e Compactar entram no trilho quando ganharem motor. Escolha do Gui no cartão: "Entram quando funcionarem". Os atalhos ⌘4 a ⌘6 ficam reservados para eles.
+
 ## 07/12/2026 (Gui, EXIF técnico)
 
 - Com Remover metadados, a saída pode manter só os campos técnicos do EXIF, que o ImageIO grava sozinho (espaço de cor, medidas e resolução). Sai tudo que diz quem, onde ou com qual câmera. Escolha do Gui no cartão: "Só os campos técnicos". Vem do item 6 da revisão dos originais (PR 8).

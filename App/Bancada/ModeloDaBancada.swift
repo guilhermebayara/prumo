@@ -32,6 +32,8 @@ final class Lote: Identifiable {
     /// Pasta onde nasce a pasta nova ("Prontos"), ao lado do lote.
     let pastaDeOrigem: URL
     let nome: String
+    /// O ambiente onde o lote nasceu. A Bancada vê todos; cada recorte vê os seus.
+    let ambiente: Ambiente
     var arquivos: [ArquivoNaBancada]
     private(set) var receita: Receita?
     /// Ajustes do lote. Começam iguais aos da receita; o que mudar à mão vale só para este lote.
@@ -47,9 +49,10 @@ final class Lote: Identifiable {
     private(set) var convertidos: Set<ArquivoNaBancada.ID> = []
     let gravaveis = Imagem.gravaveis
 
-    init(pastaDeOrigem: URL, nome: String, arquivos: [ArquivoNaBancada], receita: Receita?) {
+    init(pastaDeOrigem: URL, nome: String, arquivos: [ArquivoNaBancada], receita: Receita?, ambiente: Ambiente = .bancada) {
         self.pastaDeOrigem = pastaDeOrigem
         self.nome = nome
+        self.ambiente = ambiente
         self.arquivos = arquivos
         self.receita = receita
         ajustes = receita?.ajustes ?? .semReceita
@@ -66,6 +69,62 @@ final class Lote: Identifiable {
     /// Campos mexidos à mão em relação à receita.
     var ajustadosAMao: Set<CampoDosAjustes> {
         CampoDosAjustes.diferentes(ajustes, receita?.ajustes ?? .semReceita)
+    }
+
+    /// Ajustes mexidos que o recorte do ambiente do lote esconde.
+    var ajustesForaDoRecorte: Set<CampoDosAjustes> {
+        ambiente.foraDoRecorte(ajustadosAMao)
+    }
+
+    // MARK: Estimativa
+
+    /// Peso estimado de cada arquivo que vai mudar, medido codificando em memória.
+    private(set) var estimativas: [ArquivoNaBancada.ID: Int64] = [:]
+    /// A estimativa terminou para os ajustes atuais.
+    private(set) var estimativaPronta = false
+
+    /// Codifica em memória cada arquivo que vai mudar, até 30. Acima disso, os outros usam a razão
+    /// medida nos do mesmo formato. A estimativa é refeita quando os ajustes mudam.
+    func estimar() async {
+        estimativaPronta = false
+        let todos = paraConverter.compactMap { arquivo -> Amostra? in
+            guard let ficha = arquivo.ficha else { return nil }
+            return Amostra(id: arquivo.id, url: arquivo.url, ficha: ficha)
+        }
+        let medidos = Array(todos.prefix(30))
+        let ajustes = self.ajustes
+        let gravaveis = self.gravaveis
+        let resultado = await Task.detached(priority: .utility) { () -> [UUID: Int64]? in
+            var bytes: [UUID: Int64] = [:]
+            for item in medidos {
+                if Task.isCancelled { return nil }
+                guard let dados = try? Imagem.codificar(item.url, ficha: item.ficha, ajustes: ajustes, gravaveis: gravaveis)
+                else { continue }
+                bytes[item.id] = Int64(dados.count)
+            }
+            return bytes
+        }.value
+        guard !Task.isCancelled, var bytes = resultado else { return }
+
+        // Razão por formato de origem, para os que passaram de 30.
+        var antesPor: [FormatoDeImagem: Int64] = [:]
+        var depoisPor: [FormatoDeImagem: Int64] = [:]
+        for item in medidos {
+            guard let depois = bytes[item.id] else { continue }
+            antesPor[item.ficha.formato, default: 0] += item.ficha.bytes
+            depoisPor[item.ficha.formato, default: 0] += depois
+        }
+        for item in todos.dropFirst(30) {
+            guard let antes = antesPor[item.ficha.formato], antes > 0, let depois = depoisPor[item.ficha.formato] else { continue }
+            bytes[item.id] = Int64(Double(item.ficha.bytes) * Double(depois) / Double(antes))
+        }
+        estimativas = bytes
+        estimativaPronta = true
+    }
+
+    /// Peso estimado da saída de um arquivo que vai mudar.
+    func estimado(_ arquivo: ArquivoNaBancada) -> Int64? {
+        estimativas[arquivo.id]
     }
 
     // MARK: Raio-x
@@ -218,28 +277,110 @@ final class Lote: Identifiable {
     }
 }
 
-enum Preferencias {
-    static let ultimaReceita = "ultimaReceita"
+private struct Amostra: Sendable {
+    let id: UUID
+    let url: URL
+    let ficha: FichaDeImagem
 }
 
-/// A bancada: os lotes abertos e o selecionado.
+enum Preferencias {
+    static let ultimaReceita = "ultimaReceita"
+    static let favoritas = "receitasFavoritas"
+}
+
+/// A bancada: os lotes abertos, o ambiente à vista e o lote selecionado.
 @Observable @MainActor
 final class Bancada {
     static let compartilhada = Bancada()
 
     var lotes: [Lote] = []
-    var selecionado: Lote.ID?
+    private(set) var selecionado: Lote.ID?
+    /// O ambiente à vista na janela principal.
+    private(set) var ambiente: Ambiente = .bancada
+    /// O último lote escolhido em cada ambiente, para voltar a ele.
+    private var selecionadoPor: [Ambiente: Lote.ID] = [:]
+    /// A receita marcada em cada ambiente, por uma favorita. Sem marca, vale a padrão do ambiente.
+    private var marcada: [Ambiente: Receita] = [:]
+    private(set) var favoritas: [Receita] = Bancada.lerFavoritas()
+    /// Abre uma janela pequena; quem sabe abrir janelas (a janela principal) preenche ao aparecer.
+    @ObservationIgnored var abrirJanelaPequena: ((Ambiente) -> Void)?
+    /// Traz a janela principal para a frente.
+    @ObservationIgnored var abrirJanelaPrincipal: (() -> Void)?
 
-    var lote: Lote? { lotes.first { $0.id == selecionado } }
+    /// Os lotes à vista: todos na Bancada, os do ambiente num recorte.
+    var lotesVisiveis: [Lote] {
+        ambiente == .bancada ? lotes : lotes.filter { $0.ambiente == ambiente }
+    }
+
+    var lote: Lote? { lotesVisiveis.first { $0.id == selecionado } }
 
     var ultimaReceita: Receita? {
         CatalogoDeReceitas.receita(id: UserDefaults.standard.string(forKey: Preferencias.ultimaReceita))
     }
 
-    /// Recebe arquivos e pastas soltos na janela, no Dock ou abertos pelo ⌘O.
-    func receber(_ urls: [URL], receita: Receita? = nil) {
+    func selecionar(_ lote: Lote) {
+        selecionado = lote.id
+        selecionadoPor[ambiente] = lote.id
+    }
+
+    /// ⌘1 a ⌘3. Na Bancada o lote escolhido continua escolhido; num recorte, volta ao último
+    /// lote daquele ambiente.
+    func ir(para destino: Ambiente) {
+        guard destino.funciona else { return }
+        if destino != .bancada, lote?.ambiente != destino {
+            let lembrado = selecionadoPor[destino].flatMap { id in lotes.first { $0.id == id && $0.ambiente == destino } }
+            selecionado = (lembrado ?? lotes.last { $0.ambiente == destino })?.id
+        }
+        ambiente = destino
+        if let selecionado { selecionadoPor[destino] = selecionado }
+    }
+
+    // MARK: Receitas
+
+    func receita(de ambiente: Ambiente) -> Receita? {
+        marcada[ambiente] ?? ambiente.receitaPadrao
+    }
+
+    /// Marca a receita que vale nos lotes novos do ambiente (janela pequena e favorita).
+    func marcar(_ receita: Receita, em ambiente: Ambiente) {
+        marcada[ambiente] = receita
+    }
+
+    /// Um clique na favorita: abre o ambiente dela com ela marcada.
+    func abrir(favorita receita: Receita) {
+        ir(para: receita.ambiente)
+        marcada[receita.ambiente] = receita
+        if let lote, lote.ambiente == receita.ambiente, lote.etapa == .raioX { lote.usar(receita) }
+    }
+
+    func ehFavorita(_ receita: Receita) -> Bool { favoritas.contains { $0.id == receita.id } }
+
+    func alternarFavorita(_ receita: Receita) {
+        if ehFavorita(receita) {
+            favoritas.removeAll { $0.id == receita.id }
+        } else {
+            favoritas.append(receita)
+        }
+        UserDefaults.standard.set(favoritas.map(\.id), forKey: Preferencias.favoritas)
+    }
+
+    private static func lerFavoritas() -> [Receita] {
+        let ids = UserDefaults.standard.stringArray(forKey: Preferencias.favoritas) ?? CatalogoDeReceitas.favoritasPadrao
+        return ids.compactMap { CatalogoDeReceitas.receita(id: $0) }
+    }
+
+    // MARK: Chegada
+
+    /// Recebe arquivos e pastas. Sem ambiente, o lote nasce onde a pessoa está. Num recorte, vem
+    /// com a receita do ambiente. `rodar` põe na fila assim que a leitura termina (favorita e janela
+    /// pequena); um lote novo sempre começa com os originais intactos, em pasta nova.
+    /// `mostrar` leva a janela principal até o lote; a janela pequena não mexe nela.
+    func receber(_ urls: [URL], receita: Receita? = nil, ambiente destino: Ambiente? = nil,
+                 rodar: Bool = false, mostrar: Bool = true) {
         let arquivos = Self.expandir(urls)
         guard let primeiro = arquivos.first else { return }
+        let ambienteDoLote = destino ?? ambiente
+        let receitaDoLote = receita ?? (ambienteDoLote.recorte ? self.receita(de: ambienteDoLote) : nil)
 
         let pastaDeOrigem = primeiro.deletingLastPathComponent()
         let nome: String
@@ -256,21 +397,49 @@ final class Bancada {
             pastaDeOrigem: pastaDeOrigem,
             nome: nome,
             arquivos: arquivos.map { ArquivoNaBancada(url: $0, tipo: TipoDeArquivo.de(extensao: $0.pathExtension)) },
-            receita: receita
+            receita: receitaDoLote,
+            ambiente: ambienteDoLote
         )
         lotes.append(lote)
-        selecionado = lote.id
-        let pedirReceita = receita == nil && !lote.avulso
+        if mostrar {
+            if ambiente != ambienteDoLote { ambiente = ambienteDoLote }
+            selecionar(lote)
+        } else {
+            selecionadoPor[ambienteDoLote] = lote.id
+        }
+        let pedirReceita = receitaDoLote == nil && !lote.avulso
         Task {
             await lote.ler()
-            if pedirReceita { lote.sugestaoAberta = true }
+            if rodar {
+                lote.converter()
+            } else if pedirReceita {
+                lote.sugestaoAberta = true
+            }
         }
+    }
+
+    /// Os últimos arquivos prontos de um ambiente, do mais novo para o mais velho.
+    func ultimosProntos(em ambiente: Ambiente, quantos: Int = 3) -> [(nome: String, antes: Int64, depois: Int64)] {
+        var resultado: [(nome: String, antes: Int64, depois: Int64)] = []
+        for lote in lotes.reversed() where lote.ambiente == ambiente {
+            for arquivo in lote.arquivos.reversed() where lote.convertidos.contains(arquivo.id) {
+                guard case .pronto(let gravado) = arquivo.estado else { continue }
+                resultado.append((arquivo.nome, arquivo.ficha?.bytes ?? 0, gravado.bytes))
+                if resultado.count == quantos { return resultado }
+            }
+        }
+        return resultado
+    }
+
+    /// O lote mais novo de um ambiente, para o Abrir pasta da janela pequena.
+    func ultimoLote(em ambiente: Ambiente) -> Lote? {
+        lotes.last { $0.ambiente == ambiente }
     }
 
     func tirar(_ lote: Lote) {
         lote.cancelar()
         lotes.removeAll { $0.id == lote.id }
-        if selecionado == lote.id { selecionado = lotes.last?.id }
+        if selecionado == lote.id { selecionado = lotesVisiveis.last?.id }
     }
 
     /// ⌘O: o Finder abre para escolher arquivos ou pastas.
