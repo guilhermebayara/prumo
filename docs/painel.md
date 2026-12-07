@@ -1,13 +1,13 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 07/12/2026, 18h05 (começa a construção).
+Atualizado: 07/12/2026, 18h50 (ícone decidido).
 
 ## Situação
 
 - Entrou como produto em 07/12 (código OFI no projetos.md do gestao). Antes era exploração fora do fluxo (GUI-333).
 - Repo oficial guilhermebayara/prumo (renomeado de torno). O oficinateste, feito no Antigravity em 06/12, foi a exploração; o que reaproveitar de lá o coordenador decide pelo melhor resultado final.
-- Nome fechado: Prumo (Gui, 07/12). Identidade escolhida: Fio de latão. Conceito de telas escolhido: a Bancada com toques das Estações (docs/briefs/telas.md; artefato https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Telas · Bancada).
+- Nome fechado: Prumo (Gui, 07/12). Identidade escolhida: Fio de latão. Ícone escolhido: Usinado, montado no Icon Composer (docs/decisoes.md). Conceito de telas escolhido: a Bancada com toques das Estações (docs/briefs/telas.md; artefato https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Telas · Bancada).
 - Construção liberada pelo Gui em 07/12, depois do merge dos PRs 5 e 6, sem esperar o Review.
 
 ## Decisões que pesam agora
@@ -20,10 +20,12 @@ Atualizado: 07/12/2026, 18h05 (começa a construção).
 
 ## Pendências do Gui
 
-- Nada agora: a primeira fatia está em construção.
+- Colar a revisão dos originais (docs/revisoes/originais.md, na branch do PR 8) no Codex, com Sol alto.
+- Validar o glifo da barra de menus (prumo.usinado.svg) no app SF Symbols.
+- Ver o ícone no modo transparente sobre um papel de parede real.
 
 ## A construir
 
-- Primeira fatia (em construção): fundação SwiftUI no molde do Review, janela da Bancada com imagem, originais em pasta nova por padrão, com Lixeira e sobrescrever como opção.
+- Primeira fatia (PR 8, compilada e testada no Mac, em revisão; ícone no PR seguinte): fundação SwiftUI no molde do Review, janela da Bancada com imagem, originais em pasta nova por padrão, com Lixeira e sobrescrever como opção.
 - Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).
