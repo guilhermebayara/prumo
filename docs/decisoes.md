@@ -1,0 +1,10 @@
+# Decisões: Oficina
+
+O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
+
+## 07/12/2026 (Gui, respostas às primeiras perguntas)
+
+- Ordem: o Review vem primeiro; a Oficina espera ele avançar.
+- Origem: o torno é o repo onde se constrói. O oficinateste foi a exploração. O coordenador decide, peça por peça, se faz do zero ou reaproveita algo do conceito; o critério é o melhor resultado final, nunca o menor esforço de código. Nas palavras do Gui: "melhor camimho aqui não é menor esforço de código e sim o que vai entregar melhor resultado final". Mesma decisão do Review. A pasta Torno do Mac é clone deste repo e não traz nada a mais.
+- Meta da primeira versão, nas palavras do Gui: "ter funcionando, sem necessidade latente".
+- Nome: Torno é o nome atual do projeto e, até agora, o maior candidato a nome final.
