@@ -80,7 +80,7 @@ private struct LinhaDoComprimir: View {
                         .frame(width: 78, alignment: .trailing)
                     Text(verbatim: estimado.map { RotuloDoRecorte.reducao(antes: bytes, depois: $0) } ?? "")
                         .font(Tipos.mono(11))
-                        .foregroundStyle(Cores.noPrumo)
+                        .foregroundStyle((estimado ?? 0) > bytes ? Cores.fora : Cores.noPrumo)
                         .frame(width: 44, alignment: .trailing)
                 }
             }
