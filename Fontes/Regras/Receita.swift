@@ -51,6 +51,7 @@ public struct AjustesDeImagem: Sendable, Codable, Hashable {
 /// Campo dos ajustes, para marcar o que foi mexido à mão no lote (o ponto de latão).
 public enum CampoDosAjustes: String, Sendable, Hashable, CaseIterable {
     case formato, qualidade, ladoMaximo, metadados
+    case codecDoVideo, qualidadeDoVideo
 
     /// Os campos em que os ajustes do lote diferem da receita.
     public static func diferentes(_ lote: AjustesDeImagem, _ receita: AjustesDeImagem) -> Set<CampoDosAjustes> {
@@ -59,6 +60,15 @@ public enum CampoDosAjustes: String, Sendable, Hashable, CaseIterable {
         if lote.qualidade != receita.qualidade { campos.insert(.qualidade) }
         if lote.ladoMaximo != receita.ladoMaximo { campos.insert(.ladoMaximo) }
         if lote.metadados != receita.metadados { campos.insert(.metadados) }
+        return campos
+    }
+
+    /// O mesmo para os ajustes de vídeo.
+    public static func diferentes(video lote: AjustesDeVideo?, _ receita: AjustesDeVideo?) -> Set<CampoDosAjustes> {
+        guard let lote, let receita else { return [] }
+        var campos = Set<CampoDosAjustes>()
+        if lote.codec != receita.codec { campos.insert(.codecDoVideo) }
+        if lote.qualidade != receita.qualidade { campos.insert(.qualidadeDoVideo) }
         return campos
     }
 }
@@ -70,14 +80,17 @@ public struct Receita: Sendable, Identifiable, Hashable {
     private let resumoPortugues: String
     private let resumoIngles: String
     public let ajustes: AjustesDeImagem
+    /// Perfil de tela. Receita com ele é de vídeo: as imagens do lote ficam como estão.
+    public let video: AjustesDeVideo?
     /// O ambiente onde a receita mora: a favorita abre nele.
     public let ambiente: Ambiente
     /// Sigla em latão no trilho, quando a receita é favorita.
     public let sigla: String
 
     public init(id: String, nome: (String, String), resumo: (String, String), ajustes: AjustesDeImagem,
-                ambiente: Ambiente = .bancada, sigla: String = "") {
+                video: AjustesDeVideo? = nil, ambiente: Ambiente = .bancada, sigla: String = "") {
         self.id = id
+        self.video = video
         self.ambiente = ambiente
         self.sigla = sigla
         nomePortugues = nome.0
@@ -90,8 +103,15 @@ public struct Receita: Sendable, Identifiable, Hashable {
     public func nome(_ idioma: Idioma) -> String { idioma.texto(nomePortugues, nomeIngles) }
     public func resumo(_ idioma: Idioma) -> String { idioma.texto(resumoPortugues, resumoIngles) }
 
+    /// O tipo de arquivo que a receita trata.
+    public var tipo: TipoDeArquivo { video == nil ? .imagem : .video }
+
     /// Ficha curta em mono, como no cartão da receita: "JPEG · 2400 px · 82".
     public func ficha(_ idioma: Idioma) -> String {
+        if let video {
+            return [video.codec.nome, "MP4", "AAC 48 kHz", idioma.texto("SDR de 8 bits", "8-bit SDR"), "\(video.qualidade)"]
+                .joined(separator: " · ")
+        }
         var partes: [String] = []
         if ajustes.soHEIC {
             partes.append(idioma.texto("só HEIC", "HEIC only"))
@@ -134,7 +154,29 @@ public enum CatalogoDeReceitas {
         sigla: "JPG"
     )
 
-    public static let todas: [Receita] = [memorias, bsurda, heicParaJPEG]
+    /// Perfis de tela (docs/briefs/funcoes.md, frente 1). O foco é o codec: resolução e formato de
+    /// quadro ficam como vieram do export.
+    public static let telaoH264 = Receita(
+        id: "telao-h264",
+        nome: ("Telão em H.264", "LED wall in H.264"),
+        resumo: ("Telões, TVs e projetores", "LED walls, TVs and projectors"),
+        ajustes: .semReceita,
+        video: AjustesDeVideo(codec: .h264, qualidade: 70),
+        ambiente: .converter,
+        sigla: "264"
+    )
+
+    public static let telaoMPEG4 = Receita(
+        id: "telao-mpeg4",
+        nome: ("Telão em MPEG-4", "LED wall in MPEG-4"),
+        resumo: ("Players que só aceitam MPEG-4", "Players that only take MPEG-4"),
+        ajustes: .semReceita,
+        video: AjustesDeVideo(codec: .mpeg4, qualidade: 90),
+        ambiente: .converter,
+        sigla: "MP4"
+    )
+
+    public static let todas: [Receita] = [memorias, bsurda, heicParaJPEG, telaoH264, telaoMPEG4]
 
     /// Favoritas de quem nunca escolheu: as duas receitas de uso do Gui.
     public static let favoritasPadrao = [memorias.id, bsurda.id]

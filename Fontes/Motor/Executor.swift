@@ -9,25 +9,47 @@ public struct TarefaDoLote: Sendable, Identifiable {
     public enum Acao: Sendable {
         /// Converte com os ajustes do lote.
         case converter(AjustesDeImagem)
+        /// Converte um vídeo pelo perfil de tela.
+        case converterVideo(FichaDeVideo, AjustesDeVideo)
         /// Arquivo no prumo: copia para a pasta nova, quando há uma.
         case copiarIntacto
     }
 
     public let id: UUID
     public let origem: URL
-    public let ficha: FichaDeImagem
+    /// A ficha da imagem; vídeo leva a sua na ação.
+    public let ficha: FichaDeImagem?
+    public let bytes: Int64
     public let acao: Acao
 
     public init(id: UUID, origem: URL, ficha: FichaDeImagem, acao: Acao) {
         self.id = id
         self.origem = origem
         self.ficha = ficha
+        bytes = ficha.bytes
         self.acao = acao
+    }
+
+    /// Tarefa de vídeo, ou de qualquer arquivo copiado intacto.
+    public init(id: UUID, origem: URL, bytes: Int64, acao: Acao) {
+        self.id = id
+        self.origem = origem
+        ficha = nil
+        self.bytes = bytes
+        self.acao = acao
+    }
+
+    /// Vídeo roda um de cada vez: o ffmpeg já ocupa o Mac sozinho.
+    var pesada: Bool {
+        if case .converterVideo = acao { return true }
+        return false
     }
 }
 
 public enum EventoDaFila: Sendable {
     case comecou(UUID)
+    /// Quanto do arquivo já foi, de 0 a 1 (só vídeo avisa).
+    case progresso(UUID, Double)
     case terminou(UUID, Result<Gravado, ErroDoPrumo>)
 }
 
@@ -46,25 +68,36 @@ public enum Fila {
                              simultaneos: Int = Fila.simultaneosPadrao) -> ExecucaoDaFila {
         let (eventos, continuacao) = AsyncStream.makeStream(of: EventoDaFila.self)
         let trabalho = Task.detached(priority: .userInitiated) {
-            await withTaskGroup(of: Void.self) { grupo in
-                var pendentes = tarefas[...]
+            await withTaskGroup(of: Bool.self) { grupo in
+                var pendentes = tarefas
                 var ativos = 0
+                var pesadaAtiva = false
                 let limite = max(1, simultaneos)
                 while true {
-                    while ativos < limite, let tarefa = pendentes.popFirst() {
+                    // A próxima que cabe: um vídeo só entra quando nenhum outro está rodando.
+                    while ativos < limite,
+                          let indice = pendentes.firstIndex(where: { !$0.pesada || !pesadaAtiva }) {
+                        let tarefa = pendentes.remove(at: indice)
                         ativos += 1
+                        if tarefa.pesada { pesadaAtiva = true }
                         grupo.addTask {
                             if Task.isCancelled {
                                 continuacao.yield(.terminou(tarefa.id, .failure(.cancelado)))
-                                return
+                                return tarefa.pesada
                             }
                             continuacao.yield(.comecou(tarefa.id))
-                            continuacao.yield(.terminou(tarefa.id, executar(tarefa, originais: originais, pastaNova: pastaNova)))
+                            let resultado = executar(tarefa, originais: originais, pastaNova: pastaNova) { fracao in
+                                continuacao.yield(.progresso(tarefa.id, fracao))
+                            }
+                            continuacao.yield(.terminou(tarefa.id, resultado))
+                            return tarefa.pesada
                         }
                     }
                     if ativos == 0 { break }
-                    _ = await grupo.next()
-                    ativos -= 1
+                    if let terminouPesada = await grupo.next() {
+                        ativos -= 1
+                        if terminouPesada { pesadaAtiva = false }
+                    }
                 }
             }
             continuacao.finish()
@@ -80,20 +113,27 @@ public enum Fila {
         min(4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
     }
 
-    static func executar(_ tarefa: TarefaDoLote, originais: Originais, pastaNova: URL?) -> Result<Gravado, ErroDoPrumo> {
+    static func executar(_ tarefa: TarefaDoLote, originais: Originais, pastaNova: URL?,
+                         progresso: (Double) -> Void = { _ in }) -> Result<Gravado, ErroDoPrumo> {
         switch tarefa.acao {
         case .converter(let ajustes):
+            guard let ficha = tarefa.ficha else { return .failure(.naoAbriu) }
             return Result { () throws(ErroDoPrumo) -> Gravado in
-                try Gravacao.converter(tarefa.origem, ficha: tarefa.ficha, ajustes: ajustes,
+                try Gravacao.converter(tarefa.origem, ficha: ficha, ajustes: ajustes,
                                        originais: originais, pastaNova: pastaNova)
+            }
+        case .converterVideo(let ficha, let ajustes):
+            return Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(tarefa.origem, ficha: ficha, ajustes: ajustes,
+                                            originais: originais, pastaNova: pastaNova, progresso: progresso)
             }
         case .copiarIntacto:
             guard originais == .pastaNova, let pastaNova else {
-                return .success(Gravado(saida: tarefa.origem, bytes: tarefa.ficha.bytes, original: .intacto))
+                return .success(Gravado(saida: tarefa.origem, bytes: tarefa.bytes, original: .intacto))
             }
             return Result { () throws(ErroDoPrumo) -> Gravado in
                 let copia = try Gravacao.copiarIntacto(tarefa.origem, para: pastaNova)
-                return Gravado(saida: copia, bytes: tarefa.ficha.bytes, original: .intacto)
+                return Gravado(saida: copia, bytes: tarefa.bytes, original: .intacto)
             }
         }
     }

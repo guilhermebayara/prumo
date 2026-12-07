@@ -23,11 +23,13 @@ struct FilaDoLote: View {
                 Spacer()
                 Button("Parar") { lote.cancelar() }
                     .buttonStyle(BotaoSecundario())
-                    .help(Text("Os que ainda não começaram ficam como estão."))
+                    .help(Text("Os que ainda não começaram ficam como estão, e um vídeo pela metade é descartado."))
             }
             Text(Textos.filaDetalhe(intactos: intactos, originais: lote.originais, .doApp))
                 .foregroundStyle(Cores.tintaSecundaria)
-            ProgressView(value: Double(feitos), total: Double(max(naFila.count, 1)))
+            // Vídeo em andamento conta pela fração que já foi.
+            let parcial = naFila.reduce(0.0) { $0 + ($1.estado == .trabalhando ? ($1.progresso ?? 0) : 0) }
+            ProgressView(value: Double(feitos) + parcial, total: Double(max(naFila.count, 1)))
                 .tint(Cores.latao)
                 .padding(.vertical, 4)
             ScrollView {
@@ -75,7 +77,12 @@ private struct LinhaDaFila: View {
         case .pronto(let gravado):
             String(localized: "Pronto") + " · " + Numeros.bytes(gravado.bytes, .doApp)
         case .falhou(let erro): erro.texto(.doApp)
-        case .trabalhando: String(localized: "Convertendo")
+        case .trabalhando:
+            if let progresso = arquivo.progresso {
+                String(localized: "Convertendo") + " · " + Numeros.inteiro(Int((progresso * 100).rounded()), .doApp) + "%"
+            } else {
+                String(localized: "Convertendo")
+            }
         default: String(localized: "Na fila")
         }
     }

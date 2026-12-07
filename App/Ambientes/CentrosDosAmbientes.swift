@@ -9,9 +9,9 @@ struct CentroDoComprimir: View {
 
     var body: some View {
         let mudam = Set(lote.paraConverter.map(\.id))
-        let antes = lote.arquivos.reduce(Int64(0)) { $0 + ($1.ficha?.bytes ?? 0) }
+        let antes = lote.arquivos.reduce(Int64(0)) { $0 + ($1.bytes ?? 0) }
         let depois = lote.arquivos.reduce(Int64(0)) { soma, arquivo in
-            soma + (mudam.contains(arquivo.id) ? (lote.estimado(arquivo) ?? arquivo.ficha?.bytes ?? 0) : (arquivo.ficha?.bytes ?? 0))
+            soma + (mudam.contains(arquivo.id) ? (lote.estimado(arquivo) ?? arquivo.bytes ?? 0) : (arquivo.bytes ?? 0))
         }
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 28) {
@@ -68,7 +68,7 @@ private struct LinhaDoComprimir: View {
                 }
             }
             Spacer(minLength: 12)
-            if let bytes = arquivo.ficha?.bytes {
+            if let bytes = arquivo.bytes {
                 Text(verbatim: Numeros.bytes(bytes, .doApp))
                     .font(Tipos.mono(11))
                     .foregroundStyle(Cores.tintaSecundaria)
@@ -103,8 +103,9 @@ struct CentroDoConverter: View {
             HStack(spacing: 12) {
                 ForEach(trocas.indices, id: \.self) { indice in
                     let troca = trocas[indice]
-                    CartaoDaTroca(titulo: TextosDosAmbientes.fotos(troca.quantos, .doApp),
-                                  de: troca.de.nome, para: troca.para.nome)
+                    CartaoDaTroca(titulo: troca.video ? TextosDosAmbientes.videos(troca.quantos, .doApp)
+                                                      : TextosDosAmbientes.fotos(troca.quantos, .doApp),
+                                  de: troca.de, para: troca.para)
                 }
                 if seguem > 0 {
                     CartaoDaTroca(titulo: TextosDosAmbientes.seguem(seguem, .doApp),
@@ -130,20 +131,22 @@ struct CentroDoConverter: View {
     }
 
     private struct Troca {
-        let de: FormatoDeImagem
-        let para: FormatoDeImagem
+        let de: String
+        let para: String
+        let video: Bool
         var quantos: Int
     }
 
     private func trocasDoLote(_ mudam: Set<ArquivoNaBancada.ID>) -> [Troca] {
         var trocas: [Troca] = []
         for arquivo in lote.arquivos where mudam.contains(arquivo.id) {
-            guard let formato = arquivo.ficha?.formato else { continue }
-            let saida = lote.ajustes.formatoDeSaida(para: formato)
-            if let i = trocas.firstIndex(where: { $0.de == formato && $0.para == saida }) {
+            guard let par = LinhaDoConverter.deEPara(lote, arquivo) else { continue }
+            let (de, para) = par
+            let video = arquivo.video != nil
+            if let i = trocas.firstIndex(where: { $0.de == de && $0.para == para && $0.video == video }) {
                 trocas[i].quantos += 1
             } else {
-                trocas.append(Troca(de: formato, para: saida, quantos: 1))
+                trocas.append(Troca(de: de, para: para, video: video, quantos: 1))
             }
         }
         return trocas.sorted { $0.quantos > $1.quantos }
@@ -182,28 +185,47 @@ private struct LinhaDoConverter: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let ficha = arquivo.ficha {
-                Chip(texto: ficha.formato.nome, destaque: false)
+            if let par = Self.deEPara(lote, arquivo), let bytes = arquivo.bytes {
+                Chip(texto: par.0, destaque: false)
                     .frame(width: 120, alignment: .leading)
                 Image(systemName: "arrow.right").font(.system(size: 10)).foregroundStyle(Cores.tintaSecundaria)
                 Group {
                     if muda {
-                        let saida = lote.ajustes.formatoDeSaida(para: ficha.formato)
-                        Chip(texto: saida.comPerda ? "\(saida.nome) · \(lote.ajustes.qualidade)" : saida.nome, destaque: true)
+                        Chip(texto: par.1, destaque: true)
                     } else {
                         Chip(texto: TextosDosAmbientes.semMudanca(.doApp), destaque: false)
                     }
                 }
                 .frame(width: 120, alignment: .leading)
-                Text(verbatim: Numeros.bytes(ficha.bytes, .doApp))
-                    .font(Tipos.mono(11))
-                    .foregroundStyle(Cores.tintaSecundaria)
-                    .frame(width: 64, alignment: .trailing)
+                if let progresso = arquivo.progresso {
+                    ProgressView(value: progresso).tint(Cores.latao).frame(width: 64)
+                } else {
+                    Text(verbatim: Numeros.bytes(bytes, .doApp))
+                        .font(Tipos.mono(11))
+                        .foregroundStyle(Cores.tintaSecundaria)
+                        .frame(width: 64, alignment: .trailing)
+                }
             }
         }
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Fio(direcao: .horizontal) }
         .accessibilityElement(children: .combine)
+    }
+
+    /// O de e o para de um arquivo: formato e qualidade na imagem, codec no vídeo ("HEVC" para
+    /// "H.264 · 70"; "MOV" para "MP4" quando só troca o recipiente).
+    static func deEPara(_ lote: Lote, _ arquivo: ArquivoNaBancada) -> (String, String)? {
+        if let video = arquivo.video {
+            let de = NomeDeCodec.video(video.codec)
+            guard let ajustes = lote.ajustesDeVideo else { return (de, de) }
+            if ComandoDeVideo.soRecipiente(lote.veredito(arquivo).motivos) {
+                return (arquivo.url.pathExtension.uppercased(), "MP4")
+            }
+            return (de, "\(ajustes.codec.nome) · \(ajustes.qualidade)")
+        }
+        guard let ficha = arquivo.ficha else { return nil }
+        let saida = lote.ajustes.formatoDeSaida(para: ficha.formato)
+        return (ficha.formato.nome, saida.comPerda ? "\(saida.nome) · \(lote.ajustes.qualidade)" : saida.nome)
     }
 }
 

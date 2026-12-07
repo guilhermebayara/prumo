@@ -19,6 +19,14 @@ public enum NomesDeSaida {
         return base + "." + formato.extensao
     }
 
+    /// O mesmo para vídeo: a extensão de saída é fixa ("clipe.MOV" vira "clipe.mp4"; "clipe.MP4"
+    /// continua "clipe.MP4").
+    public static func nome(original: String, extensao saida: String) -> String {
+        let (base, extensao) = separar(original)
+        if extensao.lowercased() == saida.lowercased() { return original }
+        return base + "." + saida
+    }
+
     /// O primeiro nome livre: "foto.jpg", "foto 2.jpg", "foto 3.jpg".
     public static func livre(_ desejado: String, existentes: Set<String>) -> String {
         let ocupados = Set(existentes.map { $0.lowercased() })

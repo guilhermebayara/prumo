@@ -35,6 +35,23 @@ targets:
       - path: App/Recursos/Prumo.icon
         type: file
         buildPhase: resources
+      # ffmpeg e ffprobe LGPL, compilados por Ferramentas/compilar-ffmpeg.sh, ao lado do
+      # executável (Contents/MacOS) e assinados na cópia. A licença vai em Resources.
+      - path: Ferramentas/bin/ffmpeg
+        optional: true
+        buildPhase:
+          copyFiles:
+            destination: executables
+        attributes: [CodeSignOnCopy]
+      - path: Ferramentas/bin/ffprobe
+        optional: true
+        buildPhase:
+          copyFiles:
+            destination: executables
+        attributes: [CodeSignOnCopy]
+      - path: Ferramentas/bin/LICENCA-FFMPEG.txt
+        optional: true
+        buildPhase: resources
     dependencies:
       - package: PrumoModulos
         products: [Regras, Motor]
@@ -60,12 +77,29 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.image]
+          - CFBundleTypeName: Movie
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
           - CFBundleTypeName: Folder
             CFBundleTypeRole: Viewer
             LSHandlerRank: None
             LSItemContentTypes: [public.folder]
     # Os dois idiomas precisam sair no app: sem pt-BR.lproj, o sistema abre em inglês mesmo num
     # Mac em português (PR 10 do Review). O build falha se faltar um deles.
+    preBuildScripts:
+      - name: Conferir ffmpeg
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Ferramentas/bin/ffmpeg
+          - $(SRCROOT)/Ferramentas/bin/ffprobe
+        script: |
+          for ferramenta in ffmpeg ffprobe; do
+            if [ ! -x "$SRCROOT/Ferramentas/bin/$ferramenta" ]; then
+              echo "error: falta Ferramentas/bin/$ferramenta. Rode Ferramentas/compilar-ffmpeg.sh uma vez."
+              exit 1
+            fi
+          done
     postBuildScripts:
       - name: Conferir idiomas
         basedOnDependencyAnalysis: false

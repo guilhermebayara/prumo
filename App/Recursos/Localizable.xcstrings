@@ -481,18 +481,18 @@
         }
       }
     },
-    "Os que ainda não começaram ficam como estão.": {
+    "Os que ainda não começaram ficam como estão, e um vídeo pela metade é descartado.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files that haven't started stay as they are."
+            "value": "Files that haven't started stay as they are, and a half-done video is discarded."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os que ainda não começaram ficam como estão."
+            "value": "Os que ainda não começaram ficam como estão, e um vídeo pela metade é descartado."
           }
         }
       }

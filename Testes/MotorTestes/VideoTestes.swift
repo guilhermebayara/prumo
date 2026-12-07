@@ -1,0 +1,238 @@
+// O vídeo pelo ffmpeg embutido, com clipes sintéticos feitos pelo próprio ffmpeg numa pasta
+// temporária. Só roda com Ferramentas/bin compilado (Ferramentas/compilar-ffmpeg.sh).
+import Foundation
+@testable import Motor
+import Regras
+import Testing
+
+/// Pasta temporária própria de cada teste, com a Lixeira de mentira dentro dela.
+private final class Mesa {
+    let pasta: URL
+    let lixeira: URL
+
+    init() throws {
+        pasta = FileManager.default.temporaryDirectory
+            .appendingPathComponent("prumo-video-\(UUID().uuidString)", isDirectory: true)
+        lixeira = pasta.appendingPathComponent("Lixeira de teste", isDirectory: true)
+        try FileManager.default.createDirectory(at: lixeira, withIntermediateDirectories: true)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: pasta) }
+
+    var disco: Disco {
+        var disco = Disco.real
+        let lixeira = lixeira
+        disco.paraLixeira = { url in
+            let destino = lixeira.appendingPathComponent(url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: destino)
+            return destino
+        }
+        return disco
+    }
+
+    enum Tipo {
+        /// HEVC 10 bits HLG com áudio 44,1 kHz, como o iPhone grava.
+        case iphone
+        /// H.264 8 bits com AAC 48 kHz: só o recipiente pode estar errado.
+        case h264
+    }
+
+    /// Faz um clipe sintético com o ffmpeg do Prumo.
+    @discardableResult
+    func clipe(_ nome: String, _ tipo: Tipo, segundos: Int = 2) throws -> URL {
+        let url = pasta.appendingPathComponent(nome)
+        let ffmpeg = try #require(Ferramentas.ffmpeg)
+        var a = ["-nostdin", "-hide_banner", "-v", "error",
+                 "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=\(segundos)",
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=\(tipo == .iphone ? 44100 : 48000):duration=\(segundos)"]
+        switch tipo {
+        case .iphone:
+            a += ["-c:v", "hevc_videotoolbox", "-pix_fmt", "p010le", "-tag:v", "hvc1",
+                  "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
+        case .h264:
+            a += ["-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p"]
+        }
+        a += ["-c:a", "aac", "-shortest", url.path]
+        let r = try Processo.rodar(ffmpeg, a)
+        #expect(r.status == 0, "\(r.erros)")
+        return url
+    }
+
+    func nomes(_ url: URL? = nil) -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: (url ?? pasta).path)) ?? [])
+    }
+
+    func temporarios(_ url: URL? = nil) -> [String] { nomes(url).filter { $0.hasPrefix(".prumo-") } }
+}
+
+private let telao = CatalogoDeReceitas.telaoH264.video!
+private let mpeg4 = CatalogoDeReceitas.telaoMPEG4.video!
+
+@Suite("Vídeo", .serialized, .enabled(if: Ferramentas.temVideo, "sem Ferramentas/bin; rode Ferramentas/compilar-ffmpeg.sh"))
+struct VideoTestes {
+    @Test("Lê a ficha do clipe do iPhone pelo ffprobe")
+    func ficha() throws {
+        let m = try Mesa()
+        let url = try m.clipe("IMG_0001.MOV", .iphone)
+        let ficha = try Video.ficha(de: url)
+        #expect(ficha.codec == "hevc")
+        #expect(ficha.bits == 10)
+        #expect(ficha.hdr)
+        #expect(ficha.taxaDeAudio == 44100)
+        #expect(abs(ficha.duracao - 2) < 0.2)
+        #expect(throws: ErroDoPrumo.naoAbriu) { try Video.ficha(de: m.lixeira) }
+    }
+
+    @Test("HDR do iPhone vira H.264 SDR de 8 bits na pasta nova, e o original não muda")
+    func hdrParaTelao() throws {
+        let m = try Mesa()
+        let url = try m.clipe("IMG_0001.MOV", .iphone)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        var fracoes: [Double] = []
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .pastaNova,
+                                                  pastaNova: pasta) { fracoes.append($0) }
+        #expect(gravado.saida.lastPathComponent == "IMG_0001.mp4")
+        #expect(gravado.original == .intacto)
+        #expect(try Data(contentsOf: url) == antes)
+        let saida = try Video.ficha(de: gravado.saida)
+        #expect(saida.codec == "h264")
+        #expect(saida.bits == 8)
+        #expect(!saida.hdr)
+        #expect(saida.taxaDeAudio == 48000)
+        #expect(fracoes.last == 1)
+        #expect(m.temporarios(pasta).isEmpty)
+    }
+
+    @Test("H.264 em MOV só troca o recipiente, com os fluxos copiados")
+    func soRecipiente() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mov", .h264)
+        let ficha = try Video.ficha(de: url)
+        #expect(RaioX.avaliar(ficha, telao, extensao: "mov") == .fora([.recipiente("mov")]))
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .pastaNova, pastaNova: pasta)
+        let saida = try Video.ficha(de: gravado.saida)
+        #expect(saida.codec == "h264")
+        #expect(gravado.saida.pathExtension == "mp4")
+    }
+
+    @Test("MPEG-4 Part 2 para o player que só aceita ele")
+    func paraMPEG4() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let ficha = try Video.ficha(de: url)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova, pastaNova: pasta)
+        #expect(try Video.ficha(de: gravado.saida).codec == "mpeg4")
+        #expect(gravado.saida.lastPathComponent == "clipe.mp4")
+    }
+
+    @Test("Lixeira: a saída fica ao lado e o MOV vai para a Lixeira")
+    func lixeira() throws {
+        let m = try Mesa()
+        let url = try m.clipe("IMG_0002.MOV", .iphone)
+        let ficha = try Video.ficha(de: url)
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .lixeira, pastaNova: nil,
+                                                  disco: m.disco) { _ in }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(m.nomes(m.lixeira) == ["IMG_0002.MOV"])
+        #expect(gravado.saida.lastPathComponent == "IMG_0002.mp4")
+        #expect(m.temporarios().isEmpty)
+    }
+
+    @Test("Sobrescrever um MP4 troca no lugar, sem deixar temporário")
+    func sobrescrever() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let ficha = try Video.ficha(de: url)
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .sobrescrever, pastaNova: nil,
+                                                  disco: m.disco) { _ in }
+        #expect(gravado.original == .sobrescrito)
+        #expect(try Video.ficha(de: url).codec == "mpeg4")
+        #expect(m.temporarios().isEmpty)
+        #expect(m.nomes(m.lixeira).isEmpty)
+    }
+
+    @Test("Parar no meio descarta a saída e não toca no original", arguments: [Originais.pastaNova, .lixeira, .sobrescrever])
+    func pararNoMeio(originais: Originais) async throws {
+        let m = try Mesa()
+        let url = try m.clipe("longo.MOV", .iphone, segundos: 40)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let pasta = originais == .pastaNova ? try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues) : nil
+        let disco = m.disco
+        let tarefa = Task.detached {
+            Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
+                                            disco: disco) { _ in }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        tarefa.cancel()
+        let resultado = await tarefa.value
+        #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.temporarios().isEmpty)
+        if let pasta { #expect(m.nomes(pasta).filter { !$0.hasPrefix(".") }.isEmpty) }
+        #expect(m.nomes(m.lixeira).isEmpty)
+    }
+
+    @Test("Conferência recusa vídeo cortado e codec diferente do pedido")
+    func conferencia() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264, segundos: 3)
+        let ficha = try Video.ficha(de: url)
+        #expect(Video.conferir(url, original: ficha, ajustes: telao, soRecipiente: true))
+        #expect(!Video.conferir(url, original: ficha, ajustes: mpeg4, soRecipiente: false))
+
+        let dados = try Data(contentsOf: url)
+        let cortado = m.pasta.appendingPathComponent("cortado.mp4")
+        try dados.prefix(dados.count / 2).write(to: cortado)
+        #expect(!Video.conferir(cortado, original: ficha, ajustes: telao, soRecipiente: true))
+    }
+
+    @Test("Original que mudou depois da leitura não é tocado")
+    func originalMudou() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mov", .h264)
+        let ficha = try Video.ficha(de: url)
+        try Data("outro".utf8).write(to: url)
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .lixeira, pastaNova: nil,
+                                        disco: m.disco) { _ in }
+        }
+        #expect(m.temporarios().isEmpty)
+    }
+
+    @Test("A fila roda um vídeo de cada vez e avisa o progresso")
+    func filaComVideo() async throws {
+        let m = try Mesa()
+        var tarefas: [TarefaDoLote] = []
+        for i in 1...3 {
+            let url = try m.clipe("clipe\(i).mov", .iphone)
+            let ficha = try Video.ficha(de: url)
+            tarefas.append(TarefaDoLote(id: UUID(), origem: url, bytes: ficha.bytes, acao: .converterVideo(ficha, telao)))
+        }
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        var rodando = 0
+        var maximo = 0
+        var progressos = 0
+        var prontos = 0
+        for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta, simultaneos: 4).eventos {
+            switch evento {
+            case .comecou:
+                rodando += 1
+                maximo = max(maximo, rodando)
+            case .progresso: progressos += 1
+            case .terminou(_, let resultado):
+                rodando -= 1
+                if (try? resultado.get()) != nil { prontos += 1 }
+            }
+        }
+        #expect(maximo == 1)
+        #expect(prontos == 3)
+        #expect(progressos >= 3)
+    }
+}

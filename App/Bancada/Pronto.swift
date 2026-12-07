@@ -14,7 +14,7 @@ struct Pronto: View {
             return lote.convertidos.contains(arquivo.id)
         }.count
         let antes = lote.arquivos.compactMap { arquivo -> Int64? in
-            if case .pronto = arquivo.estado { return arquivo.ficha?.bytes }
+            if case .pronto = arquivo.estado { return arquivo.bytes }
             return nil
         }.reduce(0, +)
         let depois = prontos.map(\.bytes).reduce(0, +)

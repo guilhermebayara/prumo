@@ -62,10 +62,15 @@ public enum Ambiente: String, CaseIterable, Sendable, Hashable, Codable {
         }
     }
 
+    /// A receita que vem marcada quando o lote novo do ambiente só tem vídeo.
+    public var receitaPadraoDeVideo: Receita? {
+        self == .converter ? CatalogoDeReceitas.telaoH264 : nil
+    }
+
     /// Os campos dos ajustes que o painel do ambiente mostra. Na Bancada, todos.
     public var campos: Set<CampoDosAjustes> {
         switch self {
-        case .converter: [.formato, .qualidade, .metadados]
+        case .converter: [.formato, .qualidade, .metadados, .codecDoVideo, .qualidadeDoVideo]
         default: Set(CampoDosAjustes.allCases)
         }
     }
@@ -194,12 +199,17 @@ public enum TextosDosAmbientes {
     public static func antes(_ idioma: Idioma) -> String { idioma.texto("antes", "before") }
     public static func depoisEstimado(_ idioma: Idioma) -> String { idioma.texto("depois, estimado", "after, estimated") }
     public static func depois(_ idioma: Idioma) -> String { idioma.texto("depois", "after") }
+
+    public static func videos(_ quantos: Int, _ idioma: Idioma) -> String {
+        quantos == 1 ? idioma.texto("1 vídeo", "1 video") : idioma.texto("\(quantos) vídeos", "\(quantos) videos")
+    }
 }
 
 /// Rótulos do painel dos ambientes, nos dois idiomas.
 public enum RotuloDoRecorte: Sendable {
     case resultado, igual, leve, formato, manter, tamanho, limitarLado, ladoMaior, metadados
     case localizacaoECamera, remover, originais, mudar, pastaNova, lixeira, sobrescrever, imagem, qualidade
+    case video, codec
 
     public func texto(_ idioma: Idioma) -> String {
         switch self {
@@ -221,7 +231,19 @@ public enum RotuloDoRecorte: Sendable {
         case .sobrescrever: idioma.texto("Sobrescrever", "Overwrite")
         case .imagem: idioma.texto("Imagem", "Image")
         case .qualidade: idioma.texto("Qualidade", "Quality")
+        case .video: idioma.texto("Vídeo", "Video")
+        case .codec: "Codec"
         }
+    }
+
+    /// O que o perfil de tela faz, embaixo da escolha do codec.
+    public static func explicaVideo(_ ajustes: AjustesDeVideo, _ idioma: Idioma) -> String {
+        let codec = ajustes.codec == .h264
+            ? idioma.texto("H.264 pelo hardware do Mac", "H.264 on the Mac's hardware encoder")
+            : idioma.texto("MPEG-4 Part 2, para os players que só aceitam ele", "MPEG-4 Part 2, for players that only take it")
+        return codec + idioma.texto(
+            ", em MP4 com áudio AAC 48 kHz, SDR de 8 bits e quadros constantes. Resolução e formato de quadro ficam como vieram.",
+            ", in MP4 with AAC 48 kHz audio, 8-bit SDR and a constant frame rate. Resolution and aspect stay as they came.")
     }
 
     /// Qualidade de cada resultado do Comprimir.

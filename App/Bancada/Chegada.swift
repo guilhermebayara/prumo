@@ -32,7 +32,7 @@ struct Chegada: View {
                 Text("Ou comece pela receita")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Cores.tintaSecundaria)
-                HStack(spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3), spacing: 10) {
                     ForEach(CatalogoDeReceitas.todas) { receita in
                         Button { bancada.abrir(receita: receita) } label: {
                             VStack(alignment: .leading, spacing: 5) {

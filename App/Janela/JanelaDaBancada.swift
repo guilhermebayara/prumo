@@ -169,7 +169,7 @@ private struct LinhaDoTopo: View {
                     }
                     Spacer(minLength: 12)
                     Text(verbatim: TextosDosAmbientes.arquivos(lote.arquivos.count,
-                                                               bytes: lote.arquivos.reduce(0) { $0 + ($1.ficha?.bytes ?? 0) }, .doApp))
+                                                               bytes: lote.arquivos.reduce(0) { $0 + ($1.bytes ?? 0) }, .doApp))
                         .foregroundStyle(Cores.tintaSecundaria)
                 } else {
                     Text(verbatim: bancada.ambiente.nome(.doApp))

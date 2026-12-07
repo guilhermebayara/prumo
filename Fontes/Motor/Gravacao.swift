@@ -105,7 +105,20 @@ public enum Gravacao {
         copiarDatas(de: origem, para: temporario)
         let bytes = Int64(dados.count)
 
-        // 4. O original. Antes de mexer nele, confere de novo que é o mesmo arquivo lido.
+        // 4. O original.
+        return try assentar(temporario, origem: origem, identidade: identidade, originais: originais,
+                            pasta: pasta, nome: nomeDesejado, bytes: bytes, disco: disco)
+    }
+
+    /// O passo 4, comum a imagem e vídeo: a saída conferida está em `temporario`, na pasta da
+    /// saída. Só agora o original muda, e só se ainda for o mesmo arquivo lido. Qualquer falha
+    /// descarta o temporário e devolve o original ao lugar.
+    static func assentar(_ temporario: URL, origem: URL, identidade: Identidade, originais: Originais,
+                         pasta: URL, nome nomeDesejado: String, bytes: Int64, disco: Disco) throws(ErroDoPrumo) -> Gravado {
+        let fm = FileManager.default
+        func descartar() { try? fm.removeItem(at: temporario) }
+
+        // Antes de mexer no original, confere de novo que é o mesmo arquivo lido.
         if originais != .pastaNova, Identidade(origem) != identidade {
             descartar()
             throw .originalMudou
@@ -160,6 +173,57 @@ public enum Gravacao {
                 throw .naoGravou
             }
         }
+    }
+
+    /// Converte um vídeo pelo perfil de tela e cuida do original como na imagem. O ffmpeg grava
+    /// direto no temporário; o resto do caminho é o mesmo.
+    public static func converterVideo(_ origem: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
+                                      originais: Originais, pastaNova: URL?,
+                                      progresso: (Double) -> Void = { _ in }) throws(ErroDoPrumo) -> Gravado {
+        try converterVideo(origem, ficha: ficha, ajustes: ajustes, originais: originais, pastaNova: pastaNova,
+                           disco: .real, progresso: progresso)
+    }
+
+    static func converterVideo(_ origem: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
+                               originais: Originais, pastaNova: URL?, disco: Disco,
+                               progresso: (Double) -> Void) throws(ErroDoPrumo) -> Gravado {
+        let fm = FileManager.default
+        guard let identidade = Identidade(origem), identidade.bytes == ficha.bytes else { throw .originalMudou }
+        let motivos = RaioX.avaliar(ficha, ajustes, extensao: origem.pathExtension).motivos
+        let soRecipiente = ComandoDeVideo.soRecipiente(motivos)
+
+        let pasta: URL
+        switch originais {
+        case .pastaNova:
+            guard let pastaNova else { throw .naoGravou }
+            pasta = pastaNova
+        case .lixeira, .sobrescrever:
+            pasta = origem.deletingLastPathComponent()
+        }
+        let nomeDesejado = NomesDeSaida.nome(original: origem.lastPathComponent, extensao: AjustesDeVideo.extensao)
+
+        // Temporário escondido com UUID novo: o ffmpeg grava com -n, então nunca escreve por cima
+        // de nada.
+        let temporario = pasta.appendingPathComponent(
+            NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: AjustesDeVideo.extensao))
+        func descartar() { try? fm.removeItem(at: temporario) }
+        do {
+            try Video.codificar(origem, para: temporario, ficha: ficha, ajustes: ajustes, motivos: motivos,
+                                progresso: progresso)
+        } catch {
+            descartar()
+            throw error
+        }
+        guard Video.conferir(temporario, original: ficha, ajustes: ajustes, soRecipiente: soRecipiente) else {
+            descartar()
+            // Parar durante a conferência também encerra o ffmpeg dela: a saída é descartada do
+            // mesmo jeito, e o original nunca foi tocado.
+            throw Task.isCancelled ? .paradoNoMeio : .conferenciaFalhou
+        }
+        copiarDatas(de: origem, para: temporario)
+        let bytes = Int64((try? temporario.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        return try assentar(temporario, origem: origem, identidade: identidade, originais: originais,
+                            pasta: pasta, nome: nomeDesejado, bytes: bytes, disco: disco)
     }
 
     /// Copia um arquivo no prumo para a pasta nova, com nome livre. O original não muda.

@@ -19,9 +19,14 @@ struct ArquivoNaBancada: Identifiable, Hashable {
     let url: URL
     let tipo: TipoDeArquivo
     var ficha: FichaDeImagem?
+    var video: FichaDeVideo?
     var estado: Estado = .lendo
+    /// Quanto do vídeo já foi, enquanto ele roda.
+    var progresso: Double?
 
     var nome: String { url.lastPathComponent }
+    /// Peso do original, lido na ficha.
+    var bytes: Int64? { ficha?.bytes ?? video?.bytes }
 }
 
 /// Um lote: os arquivos que chegaram juntos, a receita, os ajustes e o que fazer com os originais.
@@ -38,6 +43,8 @@ final class Lote: Identifiable {
     private(set) var receita: Receita?
     /// Ajustes do lote. Começam iguais aos da receita; o que mudar à mão vale só para este lote.
     var ajustes: AjustesDeImagem
+    /// Perfil de tela do lote, quando a receita é de vídeo.
+    var ajustesDeVideo: AjustesDeVideo?
     var originais: Originais = .pastaNova
     var etapa: Etapa = .chegada
     private(set) var pastaNova: URL?
@@ -56,19 +63,23 @@ final class Lote: Identifiable {
         self.arquivos = arquivos
         self.receita = receita
         ajustes = receita?.ajustes ?? .semReceita
+        ajustesDeVideo = receita?.video
     }
 
-    var avulso: Bool { arquivos.count == 1 }
+    /// Uma imagem só: abre direto nos ajustes, com antes e depois. Vídeo sozinho segue pelo raio-x.
+    var avulso: Bool { arquivos.count == 1 && arquivos[0].tipo == .imagem }
 
     func usar(_ receita: Receita?) {
         self.receita = receita
         ajustes = receita?.ajustes ?? .semReceita
+        ajustesDeVideo = receita?.video
         sugestaoAberta = false
     }
 
     /// Campos mexidos à mão em relação à receita.
     var ajustadosAMao: Set<CampoDosAjustes> {
         CampoDosAjustes.diferentes(ajustes, receita?.ajustes ?? .semReceita)
+            .union(CampoDosAjustes.diferentes(video: ajustesDeVideo, receita?.video))
     }
 
     /// Ajustes mexidos que o recorte do ambiente do lote esconde.
@@ -130,9 +141,18 @@ final class Lote: Identifiable {
     // MARK: Raio-x
 
     func veredito(_ arquivo: ArquivoNaBancada) -> Veredito {
-        guard arquivo.tipo == .imagem else { return RaioX.avaliar(tipo: arquivo.tipo) }
-        guard let ficha = arquivo.ficha else { return arquivo.estado == .lendo ? .noPrumo : .ilegivel }
-        return RaioX.avaliar(ficha, ajustes, gravaveis: gravaveis)
+        switch arquivo.tipo {
+        case .imagem:
+            if ajustesDeVideo != nil { return .outroTipo(.imagem) }
+            guard let ficha = arquivo.ficha else { return arquivo.estado == .lendo ? .noPrumo : .ilegivel }
+            return RaioX.avaliar(ficha, ajustes, gravaveis: gravaveis)
+        case .video where Ferramentas.temVideo:
+            guard let ajustesDeVideo else { return .outroTipo(.video) }
+            guard let video = arquivo.video else { return arquivo.estado == .lendo ? .noPrumo : .ilegivel }
+            return RaioX.avaliar(video, ajustesDeVideo, extensao: arquivo.url.pathExtension)
+        default:
+            return RaioX.avaliar(tipo: arquivo.tipo)
+        }
     }
 
     struct GrupoNaTela: Identifiable {
@@ -157,12 +177,13 @@ final class Lote: Identifiable {
             let v = veredito(arquivo)
             if v.grupo.converte { return true }
             guard avulso, v == .noPrumo, let ficha = arquivo.ficha else { return false }
-            return gravaveis.contains(ajustes.formatoDeSaida(para: ficha.formato))
+            return ajustesDeVideo == nil && gravaveis.contains(ajustes.formatoDeSaida(para: ficha.formato))
         }
     }
 
     var lidos: Int { arquivos.filter { $0.estado != .lendo }.count }
     var fotos: Int { arquivos.filter { $0.tipo == .imagem }.count }
+    var videos: Int { arquivos.filter { $0.tipo == .video }.count }
     var heic: Int { arquivos.filter { $0.ficha?.formato == .heic }.count }
 
     // MARK: Leitura
@@ -174,6 +195,16 @@ final class Lote: Identifiable {
             atualizar(arquivo.id) {
                 $0.ficha = ficha
                 $0.estado = .lido
+            }
+        }
+        if Ferramentas.temVideo {
+            for arquivo in arquivos where arquivo.tipo == .video {
+                let url = arquivo.url
+                let ficha = await Task.detached(priority: .userInitiated) { try? Video.ficha(de: url) }.value
+                atualizar(arquivo.id) {
+                    $0.video = ficha
+                    $0.estado = .lido
+                }
             }
         }
         for indice in arquivos.indices where arquivos[indice].estado == .lendo {
@@ -192,6 +223,15 @@ final class Lote: Identifiable {
         convertidos = converter
         var tarefas: [TarefaDoLote] = []
         for arquivo in arquivos {
+            if let video = arquivo.video {
+                if converter.contains(arquivo.id), let ajustesDeVideo {
+                    tarefas.append(TarefaDoLote(id: arquivo.id, origem: arquivo.url, bytes: video.bytes,
+                                                acao: .converterVideo(video, ajustesDeVideo)))
+                } else if veredito(arquivo) == .noPrumo {
+                    tarefas.append(TarefaDoLote(id: arquivo.id, origem: arquivo.url, bytes: video.bytes, acao: .copiarIntacto))
+                }
+                continue
+            }
             guard let ficha = arquivo.ficha else { continue }
             if converter.contains(arquivo.id) {
                 tarefas.append(TarefaDoLote(id: arquivo.id, origem: arquivo.url, ficha: ficha, acao: .converter(ajustes)))
@@ -236,8 +276,11 @@ final class Lote: Identifiable {
         switch evento {
         case .comecou(let id):
             atualizar(id) { $0.estado = .trabalhando }
+        case .progresso(let id, let fracao):
+            atualizar(id) { $0.progresso = fracao }
         case .terminou(let id, let resultado):
             atualizar(id) { arquivo in
+                arquivo.progresso = nil
                 switch resultado {
                 case .success(let gravado): arquivo.estado = .pronto(gravado)
                 case .failure(let erro): arquivo.estado = .falhou(erro)
@@ -380,7 +423,12 @@ final class Bancada {
         let arquivos = Self.expandir(urls)
         guard let primeiro = arquivos.first else { return }
         let ambienteDoLote = destino ?? ambiente
-        let receitaDoLote = receita ?? (ambienteDoLote.recorte ? self.receita(de: ambienteDoLote) : nil)
+        var receitaDoLote = receita ?? (ambienteDoLote.recorte ? self.receita(de: ambienteDoLote) : nil)
+        // Só vídeo num ambiente cuja receita marcada é de imagem: vem com o perfil de tela padrão.
+        let soVideo = arquivos.allSatisfy { TipoDeArquivo.de(extensao: $0.pathExtension) == .video }
+        if receita == nil, soVideo, receitaDoLote?.video == nil, let deVideo = ambienteDoLote.receitaPadraoDeVideo {
+            receitaDoLote = deVideo
+        }
 
         let pastaDeOrigem = primeiro.deletingLastPathComponent()
         let nome: String
@@ -424,7 +472,7 @@ final class Bancada {
         for lote in lotes.reversed() where lote.ambiente == ambiente {
             for arquivo in lote.arquivos.reversed() where lote.convertidos.contains(arquivo.id) {
                 guard case .pronto(let gravado) = arquivo.estado else { continue }
-                resultado.append((arquivo.nome, arquivo.ficha?.bytes ?? 0, gravado.bytes))
+                resultado.append((arquivo.nome, arquivo.bytes ?? 0, gravado.bytes))
                 if resultado.count == quantos { return resultado }
             }
         }

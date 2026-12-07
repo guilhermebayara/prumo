@@ -96,7 +96,7 @@ private struct GrupoDoLote: View {
                     Text(TextosDoRaioX.titulo(grupo, lote.ajustes, .doApp))
                         .fontWeight(.semibold)
                     Spacer(minLength: 8)
-                    Text(TextosDoRaioX.destino(grupo, lote.ajustes, .doApp))
+                    Text(TextosDoRaioX.destino(grupo, lote.ajustes, video: lote.ajustesDeVideo, .doApp))
                         .foregroundStyle(Cores.tintaSecundaria)
                         .lineLimit(1)
                     Text(verbatim: "\(arquivos.count)")
@@ -127,7 +127,7 @@ private struct GrupoDoLote: View {
     private var sinal: SinalDoPrumo.Estado {
         switch grupo {
         case .noPrumo: .noPrumo
-        case .depois: .depois
+        case .depois, .outroTipo: .depois
         case .ilegivel: .falhou
         default: .fora
         }
@@ -136,7 +136,7 @@ private struct GrupoDoLote: View {
     private var cor: Color {
         switch grupo {
         case .noPrumo: Cores.noPrumo
-        case .depois, .ilegivel: Cores.tintaSecundaria
+        case .depois, .ilegivel, .outroTipo: Cores.tintaSecundaria
         default: Cores.fora
         }
     }
@@ -152,8 +152,8 @@ private struct LinhaDoArquivo: View {
                 Text(arquivo.nome)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let ficha = arquivo.ficha {
-                    Text(ficha.texto(.doApp) + " · " + Numeros.bytes(ficha.bytes, .doApp))
+                if let texto = fichaEmTexto {
+                    Text(verbatim: texto)
                         .font(Tipos.mono(11))
                         .foregroundStyle(Cores.tintaSecundaria)
                 }
@@ -171,6 +171,12 @@ private struct LinhaDoArquivo: View {
                 NSWorkspace.shared.activateFileViewerSelecting([arquivo.url])
             }
         }
+    }
+
+    private var fichaEmTexto: String? {
+        if let ficha = arquivo.ficha { return ficha.texto(.doApp) + " · " + Numeros.bytes(ficha.bytes, .doApp) }
+        if let video = arquivo.video { return video.texto(.doApp) + " · " + Numeros.bytes(video.bytes, .doApp) }
+        return nil
     }
 
     private var detalhe: String {
