@@ -14,7 +14,7 @@ Prumo e Review são apps separados com base comum: casca de Mac, adaptador de ar
 - Conceito em guilhermebayara/oficinateste (local em ~/Developer/oficinateste): protótipo feito no Antigravity em 06/12, app web em Vite e React com fila, receitas editáveis exportáveis em JSON, histórico e visual inspirado no macOS. As receitas iniciais estão em src/data/recipes.ts. Há também a branch cursor/torno-v1-1-hardening, de um teste no Cursor.
 - O oficinateste foi a exploração. Fazer do zero ou reaproveitar algo de lá é decisão do coordenador, pelo melhor resultado final e nunca pelo menor esforço de código (Gui, 07/12, mesma regra do Review). A pasta local do Mac é clone deste repo.
 - Issue antiga GUI-333 no Linear, só leitura.
-- A casca de Mac ainda não foi escolhida.
+- Casca de Mac: SwiftUI nativo, comum com o Review (docs/briefs/casca-mac.md de lá), copiada do molde do Review até sair um pacote comum (docs/decisoes.md).
 
 ## Fluxo
 
