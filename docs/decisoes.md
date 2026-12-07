@@ -10,6 +10,19 @@ Nas palavras do Gui:
 
 Pontos para a construção em docs/briefs/ambientes.md. Entra depois da primeira fatia.
 
+## 07/12/2026 (Gui, ícone)
+
+Texto do Gui, como ele escreveu:
+
+> Ícone do Prumo: decidido em 07/12/2026, proposta A "Usinado"
+> Link: https://claude.ai/artifact/LAaTpwaVu7jUhaEKsHkTeH#artboard-Usinado
+> O prumo visto de cima, como peça torneada: disco de metal escovado champanhe sobre grafite, furo do fio no centro exato e quatro marcas de registro em volta (parentesco com a mira do Review). O metal do ícone é champanhe (#B9A47C) e o latão da interface (#D1A24E / #8E6418) não muda.
+> Montado no Icon Composer: Downloads/entrega/usinado/Prumo.icon. Grupo Mira atrás (sem translucência); grupo Peça na frente com 1_disco a 5_furo em Mode Combined (sem translucência); fundo em degradê até #0A0A0B. Conferido em Default, escuro e Mono.
+> Glifo da barra de menus: prumo.usinado.svg (modelo variável Ultralight, Regular e Black).
+> Pendente: validar o glifo no app SF Symbols; ver o modo transparente sobre papel de parede real; renomear os grupos no .icon.
+
+- O Prumo.icon entra no app em App/Recursos/Prumo.icon, no lugar do ícone provisório. Os grupos foram renomeados para Peça e Mira no próprio arquivo.
+
 ## 07/12/2026 (Gui, começar a construir)
 
 - Primeira fatia (Gui, respostas "1a;2a;3a;4a"): fundação e janela da Bancada de verdade, só com imagem (otimização, HEIC para JPEG, raio-x e receitas de imagem). Vídeo e compactado vêm nas fatias seguintes.
