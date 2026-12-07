@@ -38,20 +38,13 @@ struct Pronto: View {
             }
 
             if !falhas.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(falhas) { arquivo in
-                        if case .falhou(let erro) = arquivo.estado {
-                            HStack(alignment: .top, spacing: 8) {
-                                SinalDoPrumo(estado: .falhou)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(arquivo.nome).fontWeight(.medium)
-                                    Text(erro.texto(.doApp)).foregroundStyle(Cores.tintaSecundaria)
-                                }
-                            }
-                        }
-                    }
+                // Parar a fila no meio deixa dezenas de falhas: a lista rola dentro de uma altura
+                // fixa, para o resumo e os botões não saírem da janela.
+                ViewThatFits(in: .vertical) {
+                    listaDeFalhas(falhas)
+                    ScrollView { listaDeFalhas(falhas) }
                 }
-                .padding(12)
+                .frame(maxHeight: 360)
                 .background(Cores.foraFundo, in: .rect(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Cores.foraBorda))
             }
@@ -67,6 +60,24 @@ struct Pronto: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 26)
         .frame(maxWidth: 720, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func listaDeFalhas(_ falhas: [ArquivoNaBancada]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(falhas) { arquivo in
+                if case .falhou(let erro) = arquivo.estado {
+                    HStack(alignment: .top, spacing: 8) {
+                        SinalDoPrumo(estado: .falhou)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(arquivo.nome).fontWeight(.medium)
+                            Text(erro.texto(.doApp)).foregroundStyle(Cores.tintaSecundaria)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
