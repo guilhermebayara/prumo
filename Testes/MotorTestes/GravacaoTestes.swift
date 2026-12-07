@@ -149,6 +149,26 @@ struct OriginaisTestes {
         #expect(pasta.lastPathComponent == "Prontos 2")
     }
 
+    @Test("Soltar a mesma pasta de novo não traz as saídas do lote anterior")
+    func leituraPulaSaidas() throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.png", tipo: .png)
+        let f = try Imagem.ficha(de: url)
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        _ = try Gravacao.converter(url, ficha: f, ajustes: pequeno, originais: .pastaNova, pastaNova: pasta)
+        #expect(Entrada.ehSaidaDoPrumo(pasta))
+
+        // Uma pasta comum chamada Prontos, que o Prumo não criou, continua sendo lida.
+        let daPessoa = b.pasta.appendingPathComponent("Sub/Prontos", isDirectory: true)
+        try FileManager.default.createDirectory(at: daPessoa, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: url, to: daPessoa.appendingPathComponent("outra.png"))
+
+        let lidos = Entrada.expandir([b.pasta]).map(\.lastPathComponent)
+        #expect(lidos == ["foto.png", "outra.png"])
+        // Solta diretamente, a pasta de saída vale.
+        #expect(Entrada.expandir([pasta]).map(\.lastPathComponent) == ["foto.jpg"])
+    }
+
     @Test("Dois arquivos com o mesmo nome de saída não se sobrescrevem")
     func colisao() throws {
         let b = try Bancada()

@@ -35,6 +35,7 @@ public enum Gravacao {
             let url = pasta.appendingPathComponent(NomesDeSaida.pastaNova(existentes: existentes, idioma), isDirectory: true)
             do {
                 try fm.createDirectory(at: url, withIntermediateDirectories: false)
+                Entrada.marcar(url)
                 return url
             } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
                 continue

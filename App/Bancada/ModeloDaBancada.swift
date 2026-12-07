@@ -283,25 +283,6 @@ final class Bancada {
 
     /// Arquivos de verdade dentro das pastas, sem os ocultos do Mac, em ordem de nome como o Finder.
     nonisolated static func expandir(_ urls: [URL]) -> [URL] {
-        var resultado: [URL] = []
-        let fm = FileManager.default
-        for url in urls {
-            guard !TipoDeArquivo.ehOcultoDoMac(url.lastPathComponent) else { continue }
-            let valores = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-            if valores?.isDirectory == true, valores?.isPackage != true {
-                let enumerador = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
-                                               options: [.skipsHiddenFiles, .skipsPackageDescendants])
-                while let item = enumerador?.nextObject() as? URL {
-                    if (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                       !TipoDeArquivo.ehOcultoDoMac(item.lastPathComponent),
-                       item.pathComponents.allSatisfy({ !$0.hasPrefix(".prumo-") }) {
-                        resultado.append(item)
-                    }
-                }
-            } else {
-                resultado.append(url)
-            }
-        }
-        return resultado.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        Entrada.expandir(urls)
     }
 }
