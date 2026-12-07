@@ -10,16 +10,19 @@ struct BarraLateral: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Secao(titulo: String(localized: "Na bancada"))
-            if bancada.lotes.isEmpty {
+            Secao(titulo: bancada.ambiente.recorte
+                  ? TextosDosAmbientes.em(bancada.ambiente, .doApp)
+                  : String(localized: "Na bancada"))
+            if bancada.lotesVisiveis.isEmpty {
                 Text("Nada ainda")
                     .foregroundStyle(Cores.tintaSecundaria)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
             }
-            ForEach(bancada.lotes) { lote in
-                LinhaDoLote(lote: lote, selecionado: bancada.selecionado == lote.id)
-                    .onTapGesture { bancada.selecionado = lote.id }
+            ForEach(bancada.lotesVisiveis) { lote in
+                LinhaDoLote(lote: lote, selecionado: bancada.selecionado == lote.id,
+                            mostraAmbiente: !bancada.ambiente.recorte && lote.ambiente.recorte)
+                    .onTapGesture { bancada.selecionar(lote) }
                     .contextMenu {
                         Button("Tirar da bancada") { bancada.tirar(lote) }
                     }
@@ -51,7 +54,7 @@ struct BarraLateral: View {
 
             Spacer(minLength: 0)
 
-            Text("Solte arquivos ou pastas em qualquer lugar da janela.")
+            Text(verbatim: bancada.ambiente.dica(.doApp))
                 .font(.system(size: 12))
                 .foregroundStyle(Cores.tintaSecundaria)
                 .fixedSize(horizontal: false, vertical: true)
@@ -78,14 +81,22 @@ private struct Secao: View {
 private struct LinhaDoLote: View {
     let lote: Lote
     let selecionado: Bool
+    /// Na Bancada, o lote que nasceu num ambiente mostra o ícone dele.
+    let mostraAmbiente: Bool
 
     var body: some View {
         HStack(spacing: 9) {
             SinalDoPrumo(estado: sinal)
-            Text(lote.nome)
+            Text(verbatim: lote.nome)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
+            if mostraAmbiente {
+                Image(systemName: lote.ambiente.simbolo)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Cores.tintaSecundaria)
+                    .help(Text(verbatim: lote.ambiente.nome(.doApp)))
+            }
             Text(verbatim: "\(lote.arquivos.count)")
                 .font(Tipos.mono(10))
                 .foregroundStyle(Cores.tintaSecundaria)

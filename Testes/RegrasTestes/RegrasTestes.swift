@@ -245,3 +245,51 @@ struct IdiomaTestes {
         #expect(Idioma.escolher(preferidos) == esperado)
     }
 }
+
+@Suite("Ambientes")
+struct AmbientesTestes {
+    @Test("O trilho só mostra o que funciona, na ordem dos atalhos")
+    func trilho() {
+        #expect(Ambiente.noTrilho == [.bancada, .comprimir, .converter])
+        #expect(Ambiente.allCases.map(\.numero) == [1, 2, 3, 4, 5, 6])
+    }
+
+    @Test("Receita padrão de cada recorte")
+    func receitaPadrao() {
+        #expect(Ambiente.comprimir.receitaPadrao?.id == CatalogoDeReceitas.memorias.id)
+        #expect(Ambiente.converter.receitaPadrao?.id == CatalogoDeReceitas.heicParaJPEG.id)
+        #expect(Ambiente.bancada.receitaPadrao == nil)
+    }
+
+    @Test("HEIC para JPEG aparece no Comprimir e no Converter")
+    func sobreposicao() {
+        #expect(CatalogoDeReceitas.doAmbiente(.comprimir).contains { $0.id == CatalogoDeReceitas.heicParaJPEG.id })
+        #expect(CatalogoDeReceitas.doAmbiente(.converter).contains { $0.id == CatalogoDeReceitas.heicParaJPEG.id })
+        #expect(CatalogoDeReceitas.doAmbiente(.bancada).count == CatalogoDeReceitas.todas.count)
+    }
+
+    @Test("O Converter avisa o lado maior mexido na Bancada")
+    func foraDoRecorte() {
+        #expect(Ambiente.converter.foraDoRecorte([.ladoMaximo, .formato]) == [.ladoMaximo])
+        #expect(Ambiente.comprimir.foraDoRecorte([.ladoMaximo, .formato]).isEmpty)
+        #expect(TextosDosAmbientes.ajustesNaBancada(2, .portugues) == "2 ajustes feitos na Bancada")
+    }
+
+    @Test("Sugestão com motivo")
+    func sugestao() {
+        #expect(Ambiente.sugerido(formatos: [.heic, .heic, .jpeg]).ambiente == .converter)
+        #expect(Ambiente.sugerido(formatos: [.jpeg, .png]).ambiente == .comprimir)
+        #expect(Ambiente.sugerido(formatos: [.jpeg, nil]).ambiente == .bancada)
+    }
+
+    @Test("Linha de cada arquivo e redução")
+    func linhaDoComprimir() {
+        let ficha = FichaDeImagem(formato: .heic, largura: 4032, altura: 3024, bytes: 2_700_000, temMetadados: true,
+                                  temGPS: false, profundidade: 8, perfilDeCor: nil, giradaEmMetadado: false)
+        let memorias = CatalogoDeReceitas.memorias.ajustes
+        #expect(RotuloDoRecorte.destino(ficha, ajustes: memorias, muda: true, .portugues) == "HEIC · 4032×3024 · vira JPEG 2400 px")
+        #expect(RotuloDoRecorte.reducao(antes: 100, depois: 44) == "-56%")
+        #expect(RotuloDoRecorte.resumoDosFormatos([.heic, .heic, .png], .portugues) == "2 HEIC e 1 PNG")
+        #expect(TextosDosAmbientes.passos(.comprimir, .portugues) == ["Chegada", "Comprimir", "Pronto"])
+    }
+}

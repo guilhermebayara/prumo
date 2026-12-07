@@ -113,22 +113,6 @@
         }
       }
     },
-    "Bancada vazia": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empty bench"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bancada vazia"
-          }
-        }
-      }
-    },
     "Convertendo": {
       "localizations": {
         "en": {
@@ -797,22 +781,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sobrescrever"
-          }
-        }
-      }
-    },
-    "Solte arquivos ou pastas em qualquer lugar da janela.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drop files or folders anywhere in the window."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solte arquivos ou pastas em qualquer lugar da janela."
           }
         }
       }

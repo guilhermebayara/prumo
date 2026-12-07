@@ -16,6 +16,8 @@ enum Cores {
 
     /// Centro da janela.
     static let fundo = Color(nsColor: .dinamica(claro: 0xFFFFFF, escuro: 0x14171D))
+    /// Trilho de ambientes, um tom mais escuro que a barra lateral.
+    static let trilho = Color(nsColor: .dinamica(claro: 0xEFEDE8, escuro: 0x111318))
     /// Barra lateral e topo dela.
     static let barraLateral = Color(nsColor: .dinamica(claro: 0xF6F5F2, escuro: 0x171A20))
     /// Painel de ajustes, à direita.
