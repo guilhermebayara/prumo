@@ -1,7 +1,7 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 07/12/2026, 19h50 (ícone decidido).
+Atualizado: 07/12/2026, 20h20 (primeira fatia e ícone na homologação).
 
 ## Situação
 
@@ -22,13 +22,13 @@ Atualizado: 07/12/2026, 19h50 (ícone decidido).
 
 ## Pendências do Gui
 
-- Colar a revisão dos originais (docs/revisoes/originais.md, na branch do PR 8) no Codex, com Sol alto.
+- Escolher o que pode ficar no EXIF da saída com Remover metadados (cartão na thread; recomendado: só os campos técnicos).
 - Validar o glifo da barra de menus (prumo.usinado.svg) no app SF Symbols.
 - Ver o ícone no modo transparente sobre um papel de parede real.
 
 ## A construir
 
-- Primeira fatia (PR 8, compilada e testada no Mac, em revisão; ícone no PR seguinte): fundação SwiftUI no molde do Review, janela da Bancada com imagem, originais em pasta nova por padrão, com Lixeira e sobrescrever como opção.
+- Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac. Falta o teste de colisão de nomes em paralelo (espera).
 - Ambientes, depois da primeira fatia: trilho, os cinco recortes, receitas favoritas no trilho e janela pequena por ambiente (docs/briefs/ambientes.md).
 - Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).
