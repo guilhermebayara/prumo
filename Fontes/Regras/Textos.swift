@@ -135,6 +135,10 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
     case naoGravou
     case conferenciaFalhou
     case lixeiraFalhou
+    /// O arquivo mudou entre a leitura e a troca com o original.
+    case originalMudou
+    /// A troca falhou e o original não voltou ao lugar; o texto diz onde ele está.
+    case originalForaDoLugar(String)
     case semSuporte(FormatoDeImagem)
     case cancelado
     case outro(String)
@@ -145,6 +149,8 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
         case .naoGravou: idioma.texto("Não consegui gravar a saída. O original ficou como estava.", "I couldn't write the output. The original is unchanged.")
         case .conferenciaFalhou: idioma.texto("A saída não passou na conferência e foi descartada. O original ficou como estava.", "The output failed its check and was discarded. The original is unchanged.")
         case .lixeiraFalhou: idioma.texto("Não consegui mandar o original para a Lixeira. Ele ficou onde estava, e a saída não foi gravada.", "I couldn't move the original to the Trash. It stayed where it was, and the output was not written.")
+        case .originalMudou: idioma.texto("O arquivo mudou enquanto eu trabalhava nele. Não mexi no original, e a saída foi descartada.", "The file changed while I was working on it. I didn't touch the original, and the output was discarded.")
+        case .originalForaDoLugar(let caminho): idioma.texto("A troca falhou e o original não voltou para o lugar. Ele está em \(caminho).", "The swap failed and the original couldn't go back. It is at \(caminho).")
         case .semSuporte(let formato): idioma.texto("Este Mac não grava \(formato.nome).", "This Mac can't write \(formato.nome).")
         case .cancelado: idioma.texto("Cancelado antes de começar. O original ficou como estava.", "Cancelled before it started. The original is unchanged.")
         case .outro(let detalhe): idioma.texto("Algo deu errado: \(detalhe)", "Something went wrong: \(detalhe)")

@@ -35,13 +35,20 @@ public enum Gravacao {
             let url = pasta.appendingPathComponent(NomesDeSaida.pastaNova(existentes: existentes, idioma), isDirectory: true)
             do {
                 try fm.createDirectory(at: url, withIntermediateDirectories: false)
-                Entrada.marcar(url)
-                return url
             } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
                 continue
             } catch {
                 throw .outro(error.localizedDescription)
             }
+            // Sem a marca, soltar a pasta de novo traria as saídas para o lote. A pasta acabou de
+            // ser criada e está vazia, então sai do caminho.
+            do {
+                try Entrada.marcar(url)
+            } catch {
+                try? fm.removeItem(at: url)
+                throw .naoGravou
+            }
+            return url
         }
         throw .naoGravou
     }
@@ -50,8 +57,19 @@ public enum Gravacao {
     public static func converter(_ origem: URL, ficha: FichaDeImagem, ajustes: AjustesDeImagem,
                                  originais: Originais, pastaNova: URL?,
                                  gravaveis: Set<FormatoDeImagem> = Imagem.gravaveis) throws(ErroDoPrumo) -> Gravado {
+        try converter(origem, ficha: ficha, ajustes: ajustes, originais: originais, pastaNova: pastaNova,
+                      gravaveis: gravaveis, disco: .real)
+    }
+
+    /// O mesmo, com as operações de disco trocáveis para os testes simularem falhas.
+    static func converter(_ origem: URL, ficha: FichaDeImagem, ajustes: AjustesDeImagem,
+                          originais: Originais, pastaNova: URL?,
+                          gravaveis: Set<FormatoDeImagem>, disco: Disco) throws(ErroDoPrumo) -> Gravado {
         let fm = FileManager.default
         let formato = ajustes.formatoDeSaida(para: ficha.formato)
+
+        // 0. Quem é o original agora. Se ele mudar até a troca, nada acontece com ele.
+        guard let identidade = Identidade(origem), identidade.bytes == ficha.bytes else { throw .originalMudou }
 
         // 1. Em memória.
         let dados = try Imagem.codificar(origem, ficha: ficha, ajustes: ajustes, gravaveis: gravaveis)
@@ -66,30 +84,36 @@ public enum Gravacao {
         }
         let nomeDesejado = NomesDeSaida.nome(original: origem.lastPathComponent, formato: formato)
 
-        // 2. Temporário escondido, na pasta da saída.
+        // 2. Temporário escondido, na pasta da saída. O nome leva um UUID novo, então o que
+        // existir nesse caminho depois de uma falha só pode ser pedaço desta gravação.
         let temporario = pasta.appendingPathComponent(
             NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: formato.extensao))
+        func descartar() { try? fm.removeItem(at: temporario) }
         do {
-            try dados.write(to: temporario, options: .withoutOverwriting)
+            try disco.escrever(dados, temporario)
         } catch {
+            descartar()
             throw .naoGravou
         }
-        func descartar() { try? fm.removeItem(at: temporario) }
 
-        // 3. Conferência.
+        // 3. Conferência: o disco guardou exatamente estes bytes, e eles abrem como imagem inteira.
         let esperado = min(ficha.maiorLado, ajustes.ladoMaximo ?? ficha.maiorLado)
-        guard Imagem.conferir(temporario, formato: formato, maiorLado: esperado) else {
+        guard Imagem.conferir(temporario, dados: dados, formato: formato, maiorLado: esperado) else {
             descartar()
             throw .conferenciaFalhou
         }
         copiarDatas(de: origem, para: temporario)
         let bytes = Int64(dados.count)
 
-        // 4. O original.
+        // 4. O original. Antes de mexer nele, confere de novo que é o mesmo arquivo lido.
+        if originais != .pastaNova, Identidade(origem) != identidade {
+            descartar()
+            throw .originalMudou
+        }
         switch originais {
         case .pastaNova:
             do {
-                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado)
+                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover)
                 return Gravado(saida: saida, bytes: bytes, original: .intacto)
             } catch {
                 descartar()
@@ -99,30 +123,40 @@ public enum Gravacao {
         case .sobrescrever where NomesDeSaida.mesmoNome(nomeDesejado, origem.lastPathComponent):
             // Troca atômica no lugar: o original só some quando a saída já ocupa o nome.
             do {
-                let saida = try fm.replaceItemAt(origem, withItemAt: temporario) ?? origem
+                let saida = try disco.trocar(origem, temporario) ?? origem
                 return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
             } catch {
                 descartar()
-                throw .naoGravou
+                if fm.fileExists(atPath: origem.path) { throw .naoGravou }
+                // O sistema pode ter tirado o original do lugar e dito onde o deixou.
+                let deslocado = (error as NSError).userInfo["NSFileOriginalItemLocationKey"] as? URL
+                if let deslocado, (try? disco.mover(deslocado, origem)) != nil { throw .naoGravou }
+                throw .originalForaDoLugar(deslocado?.path ?? origem.path)
             }
 
         case .lixeira, .sobrescrever:
             // Sobrescrever com troca de formato também manda o original para a Lixeira: nunca
             // apagamos sem volta um arquivo que a saída não substituiu no mesmo nome.
-            var naLixeira: NSURL?
+            let naLixeira: URL?
             do {
-                try fm.trashItem(at: origem, resultingItemURL: &naLixeira)
+                naLixeira = try disco.paraLixeira(origem)
             } catch {
                 descartar()
                 throw .lixeiraFalhou
             }
             do {
-                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado)
-                return Gravado(saida: saida, bytes: bytes, original: .naLixeira(naLixeira as URL?))
+                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover)
+                return Gravado(saida: saida, bytes: bytes, original: .naLixeira(naLixeira))
             } catch {
-                // Devolve o original da Lixeira e descarta a saída.
-                if let volta = naLixeira as URL? { try? fm.moveItem(at: volta, to: origem) }
+                // Devolve o original da Lixeira e descarta a saída. Se ele não voltar, o erro diz
+                // onde ele está.
                 descartar()
+                guard let naLixeira else { throw .originalForaDoLugar(origem.path) }
+                do {
+                    try disco.mover(naLixeira, origem)
+                } catch {
+                    throw .originalForaDoLugar(naLixeira.path)
+                }
                 throw .naoGravou
             }
         }
@@ -148,13 +182,14 @@ public enum Gravacao {
 
     /// Dá ao arquivo um nome livre na pasta. Nunca sobrescreve: se outro arquivo ocupar o nome no
     /// meio do caminho, tenta o próximo.
-    static func moverParaNomeLivre(_ arquivo: URL, pasta: URL, nome: String) throws -> URL {
+    static func moverParaNomeLivre(_ arquivo: URL, pasta: URL, nome: String,
+                                   mover: (URL, URL) throws -> Void = Disco.real.mover) throws -> URL {
         let fm = FileManager.default
         for _ in 0..<50 {
             let existentes = Set((try? fm.contentsOfDirectory(atPath: pasta.path)) ?? [])
             let destino = pasta.appendingPathComponent(NomesDeSaida.livre(nome, existentes: existentes))
             do {
-                try fm.moveItem(at: arquivo, to: destino)
+                try mover(arquivo, destino)
                 return destino
             } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
                 continue
@@ -171,5 +206,42 @@ public enum Gravacao {
         if let criacao = atributos[.creationDate] { datas[.creationDate] = criacao }
         if let modificacao = atributos[.modificationDate] { datas[.modificationDate] = modificacao }
         try? fm.setAttributes(datas, ofItemAtPath: destino.path)
+    }
+}
+
+/// As operações de disco da troca com o original. Os testes trocam uma delas por uma que falha.
+struct Disco: Sendable {
+    var escrever: @Sendable (Data, URL) throws -> Void
+    var paraLixeira: @Sendable (URL) throws -> URL?
+    var mover: @Sendable (URL, URL) throws -> Void
+    var trocar: @Sendable (URL, URL) throws -> URL?
+
+    static let real = Disco(
+        escrever: { dados, url in try dados.write(to: url, options: .withoutOverwriting) },
+        paraLixeira: { url in
+            var resultado: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &resultado)
+            return resultado as URL?
+        },
+        mover: { de, para in try FileManager.default.moveItem(at: de, to: para) },
+        trocar: { original, novo in try FileManager.default.replaceItemAt(original, withItemAt: novo) }
+    )
+}
+
+/// O que identifica o arquivo lido: o mesmo inode, o mesmo tamanho e a mesma data de modificação.
+struct Identidade: Equatable {
+    let arquivo: String
+    let bytes: Int64
+    let modificacao: Date
+
+    init?(_ url: URL) {
+        let chaves: Set<URLResourceKey> = [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey]
+        guard let valores = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: chaves),
+              let id = valores.fileResourceIdentifier, let tamanho = valores.fileSize,
+              let data = valores.contentModificationDate
+        else { return nil }
+        arquivo = String(describing: id)
+        bytes = Int64(tamanho)
+        modificacao = data
     }
 }

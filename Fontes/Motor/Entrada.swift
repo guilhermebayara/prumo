@@ -7,22 +7,28 @@ public enum Entrada {
     /// Atributo estendido que marca a pasta nova criada pelo Prumo.
     static let marca = "br.gui.Prumo.saida"
 
-    /// Marca a pasta como saída do Prumo. Se a marca não pegar (disco sem atributos estendidos),
-    /// a pasta continua valendo; só a leitura seguinte não saberá pulá-la.
-    static func marcar(_ pasta: URL) {
+    /// Arquivo escondido que marca a pasta quando o disco não guarda atributos estendidos.
+    static let arquivoDaMarca = ".prumo-saida"
+
+    /// Marca a pasta como saída do Prumo: no atributo estendido e, se ele não pegar, num arquivo
+    /// escondido dentro dela. Falha só se as duas marcas falharem.
+    static func marcar(_ pasta: URL) throws {
         let valor: [UInt8] = [1]
-        _ = pasta.withUnsafeFileSystemRepresentation { caminho in
-            guard let caminho else { return Int32(-1) }
+        let resultado = pasta.withUnsafeFileSystemRepresentation { caminho -> Int32 in
+            guard let caminho else { return -1 }
             return setxattr(caminho, marca, valor, valor.count, 0, 0)
         }
+        if resultado == 0 { return }
+        try Data([1]).write(to: pasta.appendingPathComponent(arquivoDaMarca), options: .withoutOverwriting)
     }
 
     /// Diz se a pasta foi criada pelo Prumo como saída de um lote.
     public static func ehSaidaDoPrumo(_ pasta: URL) -> Bool {
-        pasta.withUnsafeFileSystemRepresentation { caminho in
+        let temAtributo = pasta.withUnsafeFileSystemRepresentation { caminho in
             guard let caminho else { return false }
             return getxattr(caminho, marca, nil, 0, 0, 0) >= 0
         }
+        return temAtributo || FileManager.default.fileExists(atPath: pasta.appendingPathComponent(arquivoDaMarca).path)
     }
 
     /// Abre as pastas soltas e devolve os arquivos, em ordem de nome.
@@ -54,6 +60,9 @@ public enum Entrada {
                 }
             }
         }
-        return resultado.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        // O mesmo arquivo solto duas vezes (sozinho e dentro da pasta) entra uma vez só.
+        var vistos: Set<String> = []
+        let unicos = resultado.filter { vistos.insert($0.standardizedFileURL.resolvingSymlinksInPath().path).inserted }
+        return unicos.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 }

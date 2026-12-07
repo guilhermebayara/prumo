@@ -42,6 +42,7 @@ final class Lote: Identifiable {
     var sugestaoAberta = false
     var erro: ErroDoPrumo?
     @ObservationIgnored private var fila: Task<Void, Never>?
+    @ObservationIgnored private var execucao: ExecucaoDaFila?
     /// Os arquivos que a fila converteu (os outros foram copiados ou ficaram como estavam).
     private(set) var convertidos: Set<ArquivoNaBancada.ID> = []
     let gravaveis = Imagem.gravaveis
@@ -156,18 +157,20 @@ final class Lote: Identifiable {
         erro = nil
         if let receita { UserDefaults.standard.set(receita.id, forKey: Preferencias.ultimaReceita) }
 
-        let eventos = Fila.rodar(tarefas, originais: originais, pastaNova: pastaNova)
+        let execucao = Fila.rodar(tarefas, originais: originais, pastaNova: pastaNova)
+        self.execucao = execucao
         fila = Task { [weak self] in
-            for await evento in eventos {
+            for await evento in execucao.eventos {
                 self?.aplicar(evento)
             }
             self?.etapa = .entrega
         }
     }
 
-    /// Para a fila: os arquivos que ainda não começaram saem dela sem mudança.
+    /// Para a fila: os arquivos que ainda não começaram saem dela sem mudança. Os que estão em
+    /// andamento terminam, e a tela continua recebendo o resultado deles.
     func cancelar() {
-        fila?.cancel()
+        execucao?.cancelar()
     }
 
     private func aplicar(_ evento: EventoDaFila) {
