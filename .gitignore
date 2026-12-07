@@ -1,0 +1,21 @@
+# Build e caches: tudo dentro de build/ (xcodebuild -derivedDataPath build, swift test --scratch-path build/pacote).
+build/
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# O projeto do Xcode é gerado pelo XcodeGen a partir do project.yml.
+Prumo.xcodeproj/
+
+# Segredos.
+.env
+*.env
+*.p8
+*.pem
+
+.DS_Store
+
+# Gerado pelo XcodeGen a partir do project.yml (info.properties).
+App/Info.plist
