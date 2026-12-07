@@ -123,7 +123,8 @@ public enum TextosDosAmbientes {
     }
 
     public static func vaoMudar(_ mudam: Int, seguem: Int, _ idioma: Idioma) -> String {
-        idioma.texto("\(mudam) vão mudar · \(seguem) seguem", "\(mudam) will change · \(seguem) stay as they are")
+        idioma.texto(mudam == 1 ? "1 vai mudar" : "\(mudam) vão mudar", mudam == 1 ? "1 will change" : "\(mudam) will change")
+            + " · " + idioma.texto(seguem == 1 ? "1 segue" : "\(seguem) seguem", seguem == 1 ? "1 stays as it is" : "\(seguem) stay as they are")
     }
 
     public static func originaisNoRodape(_ originais: Originais, _ idioma: Idioma) -> String {

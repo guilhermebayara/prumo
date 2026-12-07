@@ -78,41 +78,53 @@ final class Lote: Identifiable {
 
     // MARK: Estimativa
 
-    /// Quanto a saída pesa em relação ao original, medido numa amostra do lote. Sem amostra, nil.
-    private(set) var razaoEstimada: Double?
+    /// Peso estimado de cada arquivo que vai mudar, medido codificando em memória.
+    private(set) var estimativas: [ArquivoNaBancada.ID: Int64] = [:]
+    /// A estimativa terminou para os ajustes atuais.
+    private(set) var estimativaPronta = false
 
-    /// Codifica até quatro arquivos que vão mudar, em memória, e guarda a razão média.
+    /// Codifica em memória cada arquivo que vai mudar, até 30. Acima disso, os outros usam a razão
+    /// medida nos do mesmo formato. A estimativa é refeita quando os ajustes mudam.
     func estimar() async {
-        let amostra = paraConverter.compactMap { arquivo -> Amostra? in
+        estimativaPronta = false
+        let todos = paraConverter.compactMap { arquivo -> Amostra? in
             guard let ficha = arquivo.ficha else { return nil }
-            return Amostra(url: arquivo.url, ficha: ficha)
+            return Amostra(id: arquivo.id, url: arquivo.url, ficha: ficha)
         }
-        let escolhidos = Array(amostra.prefix(4))
-        guard !escolhidos.isEmpty else {
-            razaoEstimada = nil
-            return
-        }
+        let medidos = Array(todos.prefix(30))
         let ajustes = self.ajustes
         let gravaveis = self.gravaveis
-        let razao = await Task.detached(priority: .utility) { () -> Double? in
-            var antes: Int64 = 0
-            var depois: Int64 = 0
-            for item in escolhidos {
+        let resultado = await Task.detached(priority: .utility) { () -> [UUID: Int64]? in
+            var bytes: [UUID: Int64] = [:]
+            for item in medidos {
+                if Task.isCancelled { return nil }
                 guard let dados = try? Imagem.codificar(item.url, ficha: item.ficha, ajustes: ajustes, gravaveis: gravaveis)
                 else { continue }
-                antes += item.ficha.bytes
-                depois += Int64(dados.count)
+                bytes[item.id] = Int64(dados.count)
             }
-            return antes > 0 ? Double(depois) / Double(antes) : nil
+            return bytes
         }.value
-        guard !Task.isCancelled else { return }
-        razaoEstimada = razao
+        guard !Task.isCancelled, var bytes = resultado else { return }
+
+        // Razão por formato de origem, para os que passaram de 30.
+        var antesPor: [FormatoDeImagem: Int64] = [:]
+        var depoisPor: [FormatoDeImagem: Int64] = [:]
+        for item in medidos {
+            guard let depois = bytes[item.id] else { continue }
+            antesPor[item.ficha.formato, default: 0] += item.ficha.bytes
+            depoisPor[item.ficha.formato, default: 0] += depois
+        }
+        for item in todos.dropFirst(30) {
+            guard let antes = antesPor[item.ficha.formato], antes > 0, let depois = depoisPor[item.ficha.formato] else { continue }
+            bytes[item.id] = Int64(Double(item.ficha.bytes) * Double(depois) / Double(antes))
+        }
+        estimativas = bytes
+        estimativaPronta = true
     }
 
     /// Peso estimado da saída de um arquivo que vai mudar.
     func estimado(_ arquivo: ArquivoNaBancada) -> Int64? {
-        guard let razao = razaoEstimada, let bytes = arquivo.ficha?.bytes else { return nil }
-        return Int64(Double(bytes) * razao)
+        estimativas[arquivo.id]
     }
 
     // MARK: Raio-x
@@ -266,6 +278,7 @@ final class Lote: Identifiable {
 }
 
 private struct Amostra: Sendable {
+    let id: UUID
     let url: URL
     let ficha: FichaDeImagem
 }

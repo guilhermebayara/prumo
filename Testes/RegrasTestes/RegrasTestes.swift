@@ -291,5 +291,7 @@ struct AmbientesTestes {
         #expect(RotuloDoRecorte.reducao(antes: 100, depois: 44) == "-56%")
         #expect(RotuloDoRecorte.resumoDosFormatos([.heic, .heic, .png], .portugues) == "2 HEIC e 1 PNG")
         #expect(TextosDosAmbientes.passos(.comprimir, .portugues) == ["Chegada", "Comprimir", "Pronto"])
+        #expect(TextosDosAmbientes.vaoMudar(1, seguem: 1, .ingles) == "1 will change · 1 stays as it is")
+        #expect(TextosDosAmbientes.vaoMudar(22, seguem: 2, .portugues) == "22 vão mudar · 2 seguem")
     }
 }

@@ -22,7 +22,7 @@ struct CentroDoComprimir: View {
                 Image(systemName: "arrow.right").foregroundStyle(Cores.tintaSecundaria).padding(.bottom, 8)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: TextosDosAmbientes.depoisEstimado(.doApp)).foregroundStyle(Cores.tintaSecundaria)
-                    Text(verbatim: lote.razaoEstimada == nil ? "…" : "≈" + Numeros.bytes(depois, .doApp))
+                    Text(verbatim: lote.estimativaPronta ? "≈" + Numeros.bytes(depois, .doApp) : "…")
                         .font(Tipos.titulo(30))
                         .foregroundStyle(Cores.noPrumo)
                 }
