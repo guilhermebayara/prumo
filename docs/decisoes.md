@@ -2,6 +2,36 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 07/12/2026 (Gui, ambientes)
+
+Nas palavras do Gui:
+
+> Ambientes do Prumo (07/12/2026). Navegação: trilho fino de ícones à esquerda da barra lateral de lugares, só no Prumo (o Review segue com a casca atual). O trilho troca o espaço inteiro: barra lateral e painel mostram só o que o ambiente pede. Ambientes: Bancada (geral), Comprimir, Converter, Pendrive, Entrega, Compactar, com ⌘1 a ⌘6. Receitas favoritas ficam no trilho abaixo dos ambientes: um clique abre o ambiente com a receita marcada, e soltar arquivos nela já põe na fila. Telão não é ambiente: MPEG-4 para telão é uma receita favorita no Converter. Ambiente é um recorte da Bancada com receita padrão. O lote é o mesmo objeto, ⌘1 leva para a Bancada sem perder nada, e ajustes feitos fora do recorte aparecem avisados. Ambientes podem se sobrepor (HEIC para JPEG está em Comprimir e em Converter): o foco organiza a tela e não limita o uso. Cada ambiente pode abrir em janela pequena (⌥⌘ e o número), sempre na frente. Referência: https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4, página Ambientes, linha A.
+
+Pontos para a construção em docs/briefs/ambientes.md. Entra depois da primeira fatia.
+
+## 07/12/2026 (Gui, ícone)
+
+Texto do Gui, como ele escreveu:
+
+> Ícone do Prumo: decidido em 07/12/2026, proposta A "Usinado"
+> Link: https://claude.ai/artifact/LAaTpwaVu7jUhaEKsHkTeH#artboard-Usinado
+> O prumo visto de cima, como peça torneada: disco de metal escovado champanhe sobre grafite, furo do fio no centro exato e quatro marcas de registro em volta (parentesco com a mira do Review). O metal do ícone é champanhe (#B9A47C) e o latão da interface (#D1A24E / #8E6418) não muda.
+> Montado no Icon Composer: Downloads/entrega/usinado/Prumo.icon. Grupo Mira atrás (sem translucência); grupo Peça na frente com 1_disco a 5_furo em Mode Combined (sem translucência); fundo em degradê até #0A0A0B. Conferido em Default, escuro e Mono.
+> Glifo da barra de menus: prumo.usinado.svg (modelo variável Ultralight, Regular e Black).
+> Pendente: validar o glifo no app SF Symbols; ver o modo transparente sobre papel de parede real; renomear os grupos no .icon.
+
+- O Prumo.icon entra no app em App/Recursos/Prumo.icon, no lugar do ícone provisório. Os grupos foram renomeados para Peça e Mira no próprio arquivo.
+
+## 07/12/2026 (Gui, começar a construir)
+
+- Primeira fatia (Gui, respostas "1a;2a;3a;4a"): fundação e janela da Bancada de verdade, só com imagem (otimização, HEIC para JPEG, raio-x e receitas de imagem). Vídeo e compactado vêm nas fatias seguintes.
+- Motor de vídeo: ffmpeg embutido no app, em versão LGPL, com o codificador de hardware do Mac para H.264 e HEVC e o ffmpeg para MPEG-4 Part 2.
+- Código comum com o Review: o Prumo copia o molde do Review agora, e um pacote comum sai quando os dois estiverem de pé. O Gui disse que dá para olhar o BFO e o Uai se for útil.
+- Originais: o padrão é sempre pasta nova, sem mexer no original. Nas palavras do Gui: "mas opção de mover original pra lixeira ou de sobrescrever. por padrao sempre pasta nova". As duas opções pedem revisão de outra família antes do merge.
+- O Prumo começa a ser construído agora, sem esperar o Review. Nas palavras do Gui: "merge feito. podemos começar a construir o prumo", depois do merge dos PRs 5 e 6. Muda a ordem anterior, "Review primeiro".
+- A casca de Mac já foi decidida pelo Gui no Review e vale aqui por ser base comum: SwiftUI nativo, macOS 27 no mínimo, casca desenhada pelo app dentro do universo do Mac, menus do sistema, bilíngue em inglês e português do Brasil pelo idioma do sistema (docs/decisoes.md e docs/briefs/casca-mac.md do guilhermebayara/review).
+
 ## 07/12/2026 (Gui, conceito de telas)
 
 Nas palavras do Gui:
@@ -10,7 +40,7 @@ Nas palavras do Gui:
 
 Sobre a identidade, nas palavras do Gui: "é a proposta da página Telas · Bancada". Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora.
 
-Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro.
+Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro (mudou na entrada acima).
 
 ## 07/12/2026 (Gui, nome)
 
