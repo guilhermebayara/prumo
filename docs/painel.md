@@ -20,9 +20,10 @@ Atualizado: 07/12/2026, 18h05 (começa a construção).
 
 ## Pendências do Gui
 
-- Responder a rodada sobre a primeira fatia (recorte, motor de vídeo, código comum com o Review, originais).
+- Nada agora: a primeira fatia está em construção.
 
 ## A construir
 
-- Primeira fatia, com o recorte que o Gui escolher: fundação SwiftUI no molde do Review e a janela da Bancada (docs/briefs/telas.md).
+- Primeira fatia (em construção): fundação SwiftUI no molde do Review, janela da Bancada com imagem, originais em pasta nova por padrão, com Lixeira e sobrescrever como opção.
+- Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).

@@ -4,6 +4,10 @@ O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
 ## 07/12/2026 (Gui, começar a construir)
 
+- Primeira fatia (Gui, respostas "1a;2a;3a;4a"): fundação e janela da Bancada de verdade, só com imagem (otimização, HEIC para JPEG, raio-x e receitas de imagem). Vídeo e compactado vêm nas fatias seguintes.
+- Motor de vídeo: ffmpeg embutido no app, em versão LGPL, com o codificador de hardware do Mac para H.264 e HEVC e o ffmpeg para MPEG-4 Part 2.
+- Código comum com o Review: o Prumo copia o molde do Review agora, e um pacote comum sai quando os dois estiverem de pé. O Gui disse que dá para olhar o BFO e o Uai se for útil.
+- Originais: o padrão é sempre pasta nova, sem mexer no original. Nas palavras do Gui: "mas opção de mover original pra lixeira ou de sobrescrever. por padrao sempre pasta nova". As duas opções pedem revisão de outra família antes do merge.
 - O Prumo começa a ser construído agora, sem esperar o Review. Nas palavras do Gui: "merge feito. podemos começar a construir o prumo", depois do merge dos PRs 5 e 6. Muda a ordem anterior, "Review primeiro".
 - A casca de Mac já foi decidida pelo Gui no Review e vale aqui por ser base comum: SwiftUI nativo, macOS 27 no mínimo, casca desenhada pelo app dentro do universo do Mac, menus do sistema, bilíngue em inglês e português do Brasil pelo idioma do sistema (docs/decisoes.md e docs/briefs/casca-mac.md do guilhermebayara/review).
 
