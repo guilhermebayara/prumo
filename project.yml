@@ -1,0 +1,98 @@
+name: Prumo
+options:
+  developmentLanguage: pt-BR
+  bundleIdPrefix: br.gui
+  deploymentTarget:
+    macOS: '27.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    CODE_SIGN_IDENTITY: '-'
+    CODE_SIGN_STYLE: Manual
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: '0.1'
+    CURRENT_PROJECT_VERSION: '1'
+  # Dois apps do mesmo código, como no Review, no BFO e no Uai: Release é o Prumo de uso e Debug é
+  # a homologação (Prumo Debug), lado a lado no mesmo Mac.
+  configs:
+    Debug:
+      PRODUCT_BUNDLE_IDENTIFIER: br.gui.Prumo.debug
+    Release:
+      PRODUCT_BUNDLE_IDENTIFIER: br.gui.Prumo
+packages:
+  # Os módulos (Package.swift, na raiz do repositório).
+  PrumoModulos:
+    path: .
+targets:
+  Prumo:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: PrumoModulos
+        products: [Regras, Motor]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleIconName: AppIcon
+        # Bilíngue, seguindo o idioma do sistema (base comum com o Review). Os textos estão em
+        # App/Recursos/Localizable.xcstrings, escritos em português, com o inglês ao lado. Num
+        # Mac em outro idioma, o Prumo abre em inglês, a região de desenvolvimento.
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, pt-BR]
+        LSApplicationCategoryType: public.app-category.photography
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        # Fraunces embutida (App/Recursos/Fontes, licença OFL), copiada para a raiz de Resources.
+        ATSApplicationFontsPath: .
+        # Aceita imagens no ícone do Dock e no Abrir com do Finder, sem tomar o lugar do app
+        # padrão da pessoa. Pastas também, para soltar um lote inteiro.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Image
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+          - CFBundleTypeName: Folder
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: None
+            LSItemContentTypes: [public.folder]
+    # Os dois idiomas precisam sair no app: sem pt-BR.lproj, o sistema abre em inglês mesmo num
+    # Mac em português (PR 10 do Review). O build falha se faltar um deles.
+    postBuildScripts:
+      - name: Conferir idiomas
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/en.lproj/Localizable.strings
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pt-BR.lproj/Localizable.strings
+        script: |
+          for idioma in en pt-BR; do
+            arquivo="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$idioma.lproj/Localizable.strings"
+            if [ ! -s "$arquivo" ]; then
+              echo "error: o app saiu sem $idioma.lproj/Localizable.strings"
+              exit 1
+            fi
+          done
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        # Latão como cor de destaque (App/Recursos/Assets.xcassets).
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # O Xcode acrescenta ao catálogo de textos o que aparecer de novo no código.
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+      configs:
+        Debug:
+          PRODUCT_NAME: Prumo Debug
+        Release:
+          PRODUCT_NAME: Prumo
+schemes:
+  Prumo:
+    build:
+      targets:
+        Prumo: all
+    run:
+      config: Debug
+    archive:
+      config: Release

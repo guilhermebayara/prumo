@@ -1,0 +1,130 @@
+// Receitas de imagem. As iniciais vêm do conceito (guilhermebayara/oficinateste,
+// src/data/recipes.ts), reescritas aqui. O destino de cada receita no conceito (pasta fixa) não
+// vem: o Prumo grava sempre numa pasta nova ao lado do lote, salvo escolha da pessoa no lote.
+
+public enum Metadados: String, Sendable, Codable, Hashable, CaseIterable {
+    case manter, remover
+}
+
+/// O que fazer com os originais depois da receita (Gui, 07/12: "por padrao sempre pasta nova").
+public enum Originais: String, Sendable, Codable, Hashable, CaseIterable {
+    /// Grava numa pasta nova ao lado do lote e não toca no original. O padrão.
+    case pastaNova
+    /// Grava ao lado do original e manda o original para a Lixeira.
+    case lixeira
+    /// Grava no lugar do original. Quando o formato muda, o original vai para a Lixeira.
+    case sobrescrever
+}
+
+public struct AjustesDeImagem: Sendable, Codable, Hashable {
+    /// Formato de saída. Sem formato, cada arquivo fica no formato em que chegou.
+    public var formato: FormatoDeImagem?
+    /// De 50 a 100. Só vale para formato com perda.
+    public var qualidade: Int
+    /// Maior lado em pixels. Sem limite, mantém o tamanho.
+    public var ladoMaximo: Int?
+    public var metadados: Metadados
+    /// Receita que só mexe no que chega em HEIC (HEIC para JPEG); o resto segue intacto.
+    public var soHEIC: Bool
+
+    public init(formato: FormatoDeImagem?, qualidade: Int, ladoMaximo: Int?, metadados: Metadados, soHEIC: Bool = false) {
+        self.formato = formato
+        self.qualidade = min(max(qualidade, 50), 100)
+        self.ladoMaximo = ladoMaximo
+        self.metadados = metadados
+        self.soHEIC = soHEIC
+    }
+
+    /// Ajustes de quem começa sem receita: tudo mantido, só o raio-x.
+    public static let semReceita = AjustesDeImagem(formato: nil, qualidade: 85, ladoMaximo: nil, metadados: .manter)
+
+    /// O formato em que um arquivo sai.
+    public func formatoDeSaida(para origem: FormatoDeImagem) -> FormatoDeImagem {
+        if soHEIC && origem != .heic { return origem }
+        return formato ?? origem
+    }
+
+    /// Lados máximos que o painel oferece.
+    public static let ladosOferecidos: [Int] = [3840, 2400, 1920, 1600, 1080]
+}
+
+/// Campo dos ajustes, para marcar o que foi mexido à mão no lote (o ponto de latão).
+public enum CampoDosAjustes: String, Sendable, Hashable, CaseIterable {
+    case formato, qualidade, ladoMaximo, metadados
+
+    /// Os campos em que os ajustes do lote diferem da receita.
+    public static func diferentes(_ lote: AjustesDeImagem, _ receita: AjustesDeImagem) -> Set<CampoDosAjustes> {
+        var campos = Set<CampoDosAjustes>()
+        if lote.formato != receita.formato { campos.insert(.formato) }
+        if lote.qualidade != receita.qualidade { campos.insert(.qualidade) }
+        if lote.ladoMaximo != receita.ladoMaximo { campos.insert(.ladoMaximo) }
+        if lote.metadados != receita.metadados { campos.insert(.metadados) }
+        return campos
+    }
+}
+
+public struct Receita: Sendable, Identifiable, Hashable {
+    public let id: String
+    private let nomePortugues: String
+    private let nomeIngles: String
+    private let resumoPortugues: String
+    private let resumoIngles: String
+    public let ajustes: AjustesDeImagem
+
+    public init(id: String, nome: (String, String), resumo: (String, String), ajustes: AjustesDeImagem) {
+        self.id = id
+        nomePortugues = nome.0
+        nomeIngles = nome.1
+        resumoPortugues = resumo.0
+        resumoIngles = resumo.1
+        self.ajustes = ajustes
+    }
+
+    public func nome(_ idioma: Idioma) -> String { idioma.texto(nomePortugues, nomeIngles) }
+    public func resumo(_ idioma: Idioma) -> String { idioma.texto(resumoPortugues, resumoIngles) }
+
+    /// Ficha curta em mono, como no cartão da receita: "JPEG · 2400 px · 82".
+    public func ficha(_ idioma: Idioma) -> String {
+        var partes: [String] = []
+        if ajustes.soHEIC {
+            partes.append(idioma.texto("só HEIC", "HEIC only"))
+        }
+        partes.append(ajustes.formato?.nome ?? idioma.texto("formato mantido", "same format"))
+        if let lado = ajustes.ladoMaximo { partes.append("\(Numeros.inteiro(lado, idioma)) px") }
+        if ajustes.formato?.comPerda ?? true { partes.append("\(ajustes.qualidade)") }
+        partes.append(ajustes.metadados == .manter
+            ? idioma.texto("metadados mantidos", "metadata kept")
+            : idioma.texto("sem metadados", "no metadata"))
+        return partes.joined(separator: " · ")
+    }
+}
+
+public enum CatalogoDeReceitas {
+    public static let memorias = Receita(
+        id: "memorias",
+        nome: ("Memórias", "Memórias"),
+        resumo: ("Fotos até 2400 px, com as datas", "Photos up to 2,400 px, dates kept"),
+        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 82, ladoMaximo: 2400, metadados: .manter)
+    )
+
+    public static let bsurda = Receita(
+        id: "bsurda",
+        nome: ("@bsurda", "@bsurda"),
+        resumo: ("Imagens para o site, em WebP", "Images for the website, in WebP"),
+        ajustes: AjustesDeImagem(formato: .webp, qualidade: 84, ladoMaximo: 1920, metadados: .remover)
+    )
+
+    public static let heicParaJPEG = Receita(
+        id: "heic-jpeg",
+        nome: ("HEIC para JPEG", "HEIC to JPEG"),
+        resumo: ("Fotos de convidados e clientes", "Photos from guests and clients"),
+        ajustes: AjustesDeImagem(formato: .jpeg, qualidade: 90, ladoMaximo: nil, metadados: .manter, soHEIC: true)
+    )
+
+    public static let todas: [Receita] = [memorias, bsurda, heicParaJPEG]
+
+    public static func receita(id: String?) -> Receita? {
+        guard let id else { return nil }
+        return todas.first { $0.id == id }
+    }
+}
