@@ -27,7 +27,14 @@ targets:
   Prumo:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: ["Recursos/Prumo.icon", "Recursos/Prumo.icon/**"]
+      # Ícone do Icon Composer (decidido em 07/12, proposta A "Usinado"). Entra como um arquivo
+      # só, para o Xcode compilar o .icon em vez de abrir a pasta como grupo.
+      - path: App/Recursos/Prumo.icon
+        type: file
+        buildPhase: resources
     dependencies:
       - package: PrumoModulos
         products: [Regras, Motor]
@@ -36,7 +43,7 @@ targets:
       properties:
         CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleName: $(PRODUCT_NAME)
-        CFBundleIconName: AppIcon
+        CFBundleIconName: Prumo
         # Bilíngue, seguindo o idioma do sistema (base comum com o Review). Os textos estão em
         # App/Recursos/Localizable.xcstrings, escritos em português, com o inglês ao lado. Num
         # Mac em outro idioma, o Prumo abre em inglês, a região de desenvolvimento.
@@ -78,7 +85,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         # Latão como cor de destaque (App/Recursos/Assets.xcassets).
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: Prumo
         # O Xcode acrescenta ao catálogo de textos o que aparecer de novo no código.
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
