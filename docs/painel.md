@@ -22,7 +22,6 @@ Atualizado: 07/12/2026, 20h20 (primeira fatia e ícone na homologação).
 
 ## Pendências do Gui
 
-- Escolher o que pode ficar no EXIF da saída com Remover metadados (cartão na thread; recomendado: só os campos técnicos).
 - Validar o glifo da barra de menus (prumo.usinado.svg) no app SF Symbols.
 - Ver o ícone no modo transparente sobre um papel de parede real.
 
