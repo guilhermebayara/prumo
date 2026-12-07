@@ -1,8 +1,8 @@
-# Brief: funções do Torno
+# Brief: funções do Prumo
 
-Escopo aprovado pelo Gui em 07/12/2026 ("podemos seguir com tudo"). Hoje ele usa o ImageOptim para imagem e o HandBrake para vídeo; o Torno passa a cobrir os dois e o que fica entre eles nas festas e eventos.
+Escopo aprovado pelo Gui em 07/12/2026 ("podemos seguir com tudo"). Hoje ele usa o ImageOptim para imagem e o HandBrake para vídeo; o Prumo passa a cobrir os dois e o que fica entre eles nas festas e eventos.
 
-Ordem abaixo é a prioridade proposta. O recorte da primeira versão sai quando a Oficina voltar (painel, "A construir").
+Ordem abaixo é a prioridade proposta. O recorte da primeira versão sai quando o Prumo voltar (painel, "A construir").
 
 ## 1. Perfis de tela
 

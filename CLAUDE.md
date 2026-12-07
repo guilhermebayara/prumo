@@ -1,18 +1,18 @@
-# Oficina
+# Prumo
 
-App de Mac para trabalho em lote com imagem, vídeo e arquivo compactado, por receitas (por exemplo: fotos do Memórias, imagens do site da @bsurda). O repo oficial se chama torno. PDF é do Review (guilhermebayara/review), outro app.
+App de Mac para trabalho em lote com imagem, vídeo e arquivo compactado, por receitas (por exemplo: fotos do Memórias, imagens do site da @bsurda). O repo oficial é guilhermebayara/prumo (antes torno; o nome de trabalho do produto era Oficina). PDF é do Review (guilhermebayara/review), outro app.
 
 As regras comuns estão em https://github.com/guilhermebayara/gestao (painel-gestao.md e ferramentas.md). As regras deste repositório valem sobre as de lá.
 
 ## Base comum com o Review (Gui, 07/12)
 
-Oficina e Review são apps separados com base comum: casca de Mac, adaptador de arquivos e visual. Juntar os dois, ou mudar o que é comum, só com o Gui.
+Prumo e Review são apps separados com base comum: casca de Mac, adaptador de arquivos e visual. Juntar os dois, ou mudar o que é comum, só com o Gui.
 
 ## De onde parte
 
-- Este repo (guilhermebayara/torno) é o oficial; a construção acontece aqui (Gui, 07/12). Torno é o nome atual do projeto e o maior candidato a nome final.
+- Este repo (guilhermebayara/prumo) é o oficial; a construção acontece aqui (Gui, 07/12). O nome do app é Prumo (Gui, 07/12); Torno e Oficina ficaram para trás.
 - Conceito em guilhermebayara/oficinateste (local em ~/Developer/oficinateste): protótipo feito no Antigravity em 06/12, app web em Vite e React com fila, receitas editáveis exportáveis em JSON, histórico e visual inspirado no macOS. As receitas iniciais estão em src/data/recipes.ts. Há também a branch cursor/torno-v1-1-hardening, de um teste no Cursor.
-- O oficinateste foi a exploração. Fazer do zero ou reaproveitar algo de lá é decisão do coordenador, pelo melhor resultado final e nunca pelo menor esforço de código (Gui, 07/12, mesma regra do Review). A pasta Torno do Mac é clone deste repo.
+- O oficinateste foi a exploração. Fazer do zero ou reaproveitar algo de lá é decisão do coordenador, pelo melhor resultado final e nunca pelo menor esforço de código (Gui, 07/12, mesma regra do Review). A pasta local do Mac é clone deste repo.
 - Issue antiga GUI-333 no Linear, só leitura.
 - A casca de Mac ainda não foi escolhida.
 
