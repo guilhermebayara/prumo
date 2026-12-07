@@ -1,7 +1,7 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 07/12/2026, 21h00 (ambientes na homologação).
+Atualizado: 07/12/2026, 20h40 (ambientes conferidos no Mac).
 
 ## Situação
 
@@ -22,13 +22,12 @@ Atualizado: 07/12/2026, 21h00 (ambientes na homologação).
 
 ## Pendências do Gui
 
-- Aprovar o controle da tela no Mac, numa hora em que estiver perto, para conferir o arrasto no trilho, nas favoritas e na janela pequena.
 - Validar o glifo da barra de menus (prumo.usinado.svg) no app SF Symbols.
 - Ver o ícone no modo transparente sobre um papel de parede real.
 
 ## A construir
 
 - Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac. Falta o teste de colisão de nomes em paralelo (espera).
-- Ambientes na homologação (07/12): trilho com Bancada, Comprimir e Converter, receitas favoritas, janela pequena (⌥⌘2 e ⌥⌘3) e menu do Dock. Pendrive, Entrega e Compactar entram no trilho quando ganharem motor (Gui, 07/12). Falta conferir no Mac o que depende de arrastar.
+- Ambientes na homologação (07/12): trilho com Bancada, Comprimir e Converter, receitas favoritas, janela pequena (⌥⌘2 e ⌥⌘3) e menu do Dock. Pendrive, Entrega e Compactar entram no trilho quando ganharem motor (Gui, 07/12). Conferidos no Mac pelo Gui em 07/12, arrastos e menu do Dock incluídos.
 - Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).
