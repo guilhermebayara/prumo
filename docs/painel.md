@@ -1,7 +1,7 @@
 # Painel: Oficina
 
 Quem escreve aqui é o coordenador da Oficina. Regras em CLAUDE.md.
-Atualizado: 07/12/2026, 14h (respostas do Gui às primeiras perguntas).
+Atualizado: 07/12/2026, 17h (escopo das funções).
 
 ## Situação
 
@@ -12,6 +12,7 @@ Atualizado: 07/12/2026, 14h (respostas do Gui às primeiras perguntas).
 ## Decisões que pesam agora
 
 - Imagem, vídeo e compactado em lote por receitas. PDF fica no Review. Os dois são apps separados com base comum (casca de Mac, adaptador de arquivos, visual); juntar só com o Gui (07/12).
+- Escopo em sete frentes, de perfis de tela a entrega ao cliente; nos telões o foco é o codec, com MPEG-4 para os aparelhos que pedem (docs/briefs/funcoes.md, 07/12).
 - Review primeiro; do zero ou reaproveitando o conceito, pelo melhor resultado final; meta da primeira versão "ter funcionando, sem necessidade latente" (docs/decisoes.md).
 
 ## Pendências do Gui
@@ -21,6 +22,6 @@ Atualizado: 07/12/2026, 14h (respostas do Gui às primeiras perguntas).
 ## A construir
 
 Quando a Oficina voltar:
-- Recorte da primeira versão e, peça por peça, o que vem do zero e o que se reaproveita do oficinateste (receitas em src/data/recipes.ts).
+- Recorte da primeira versão dentro do brief de funções (proposta: frentes 1 a 4) e, peça por peça, o que vem do zero e o que se reaproveita do oficinateste (receitas em src/data/recipes.ts).
 - Casca de Mac, comum com o Review: herdar a escolha feita lá.
 - Primeira thread de construção em tst-<assunto>.
