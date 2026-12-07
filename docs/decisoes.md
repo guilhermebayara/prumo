@@ -2,6 +2,12 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 07/12/2026 (Gui, funções do Torno)
+
+- Escopo: as sete frentes do brief entram ("podemos seguir com tudo"). Detalhe em docs/briefs/funcoes.md.
+- Telões: o foco é o codec. Resolução e formato ficam no export. Alguns aparelhos exigem MPEG-4, que o perfil precisa oferecer.
+- A ordem continua: Review primeiro.
+
 ## 07/12/2026 (Gui, respostas às primeiras perguntas)
 
 - Ordem: o Review vem primeiro; a Oficina espera ele avançar.
