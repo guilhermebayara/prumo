@@ -2,6 +2,12 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 08/12/2026 (Gui, versão e série de nomes)
+
+- Versão atual do Prumo: 0.2.0. Escolha do Gui: "1a". A primeira fatia conta como 0.1, os ambientes como 0.2, e o vídeo será a 0.3. Segue a regra "Versões" do painel-gestao.md do gestao (MAIOR.MENOR.CORREÇÃO, 0.x antes do uso diário).
+- Série de nomes: pedras de construção (Granito, Ardósia, Mármore, Basalto e outras). Escolha do Gui: "2c". Só a versão MAIOR ganha nome, e a 1.0 é a primeira. Qual pedra é a 1.0 fica para depois.
+- O campo de versão do projeto (MARKETING_VERSION no project.yml, hoje 0.1) ainda não acompanha: sobe para 0.2.0 em outro PR, anotado no "a construir".
+
 ## 07/12/2026 (Gui, trilho)
 
 - Pendrive, Entrega e Compactar entram no trilho quando ganharem motor. Escolha do Gui no cartão: "Entram quando funcionarem". Os atalhos ⌘4 a ⌘6 ficam reservados para eles.
