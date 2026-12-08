@@ -1,7 +1,8 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 07/12/2026, 20h40 (ambientes conferidos no Mac).
+Atualizado: 08/12/2026 (versão e série de nomes).
+Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção (a 1.0 é a primeira com nome, ainda sem pedra escolhida).
 
 ## Situação
 
@@ -27,6 +28,7 @@ Atualizado: 07/12/2026, 20h40 (ambientes conferidos no Mac).
 
 ## A construir
 
+- Subir o MARKETING_VERSION do project.yml de 0.1 para 0.2.0, em PR próprio (decidido em 08/12).
 - Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac. Falta o teste de colisão de nomes em paralelo (espera).
 - Ambientes na homologação (07/12): trilho com Bancada, Comprimir e Converter, receitas favoritas, janela pequena (⌥⌘2 e ⌥⌘3) e menu do Dock. Pendrive, Entrega e Compactar entram no trilho quando ganharem motor (Gui, 07/12). Conferidos no Mac pelo Gui em 07/12, arrastos e menu do Dock incluídos.
 - Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
