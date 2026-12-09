@@ -1,7 +1,7 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 08/12/2026 (versão e série de nomes).
+Atualizado: 09/12/2026 (prompts do Codex).
 Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção (a 1.0 é a primeira com nome, ainda sem pedra escolhida).
 
 ## Situação
@@ -27,6 +27,8 @@ Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção
 - Ver o ícone no modo transparente sobre um papel de parede real.
 
 ## A construir
+
+- Com o Codex (09/12): revisão do motor de lote inteiro (docs/revisoes/motor-lote.md), teste de colisão em paralelo (docs/prompts/colisao-paralela.md) e brief das ferramentas embutidas (docs/prompts/ferramentas-embutidas.md). Cada um volta em PR próprio; os achados da revisão são pesados antes do vídeo.
 
 - Subir o MARKETING_VERSION do project.yml de 0.1 para 0.2.0, em PR próprio (decidido em 08/12).
 - Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac. Falta o teste de colisão de nomes em paralelo (espera).
