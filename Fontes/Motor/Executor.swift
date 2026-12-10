@@ -88,12 +88,10 @@ public enum Fila {
                                        originais: originais, pastaNova: pastaNova)
             }
         case .copiarIntacto:
-            guard originais == .pastaNova, let pastaNova else {
-                return .success(Gravado(saida: tarefa.origem, bytes: tarefa.ficha.bytes, original: .intacto))
-            }
             return Result { () throws(ErroDoPrumo) -> Gravado in
-                let copia = try Gravacao.copiarIntacto(tarefa.origem, para: pastaNova)
-                return Gravado(saida: copia, bytes: tarefa.ficha.bytes, original: .intacto)
+                if originais == .pastaNova && pastaNova == nil { throw .naoGravou }
+                return try Gravacao.entregarIntacto(tarefa.origem, ficha: tarefa.ficha,
+                                                    para: originais == .pastaNova ? pastaNova : nil)
             }
         }
     }

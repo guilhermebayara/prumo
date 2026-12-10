@@ -1,5 +1,7 @@
 # Revisão do motor de lote
 
+Os achados abaixo descrevem a base revisada. Os resultados após a correção estão em [Verificação da correção](#verificação-da-correção).
+
 **Corrigir antes do vídeo (0.3).** Duas conversões conseguiram devolver sucesso com a mesma URL e deixar uma única foto em Prontos. Duas conversões do mesmo original passaram pela última conferência de identidade e anunciaram resultados incompatíveis no mesmo caminho. Na entrega com “Remover”, reproduzi GPS em uma cópia marcada como pronta. Os itens 2, 3 e 10 mostram as reproduções.
 
 Base `a95c874` de `homologacao`. Testei em macOS 27.0.1, arm64, Swift 6.4.2. Os 64 testes existentes passaram em uma cópia local com `swift test --scratch-path build/pacote`. Usei imagens descartáveis de FAT32, exFAT e APFS com distinção de caixa, além do APFS local. SMB e iCloud são análise de código e de contrato. Os ensaios de interrupção registram o estado entre chamadas. Não foi necessário desligar o Mac.
@@ -592,3 +594,21 @@ func fichaVencidaNaCopia() throws {
 | **Antes do vídeo** | Tornar recuperável a janela da Lixeira. No encerramento normal, aguardar as trocas ativas. Para queda, registrar informação suficiente para reconciliar temporário, destino e original na próxima abertura. Em erro de substituição, localizar o original antes do descarte e conferir quem ocupa o caminho. Validar com desconexão de SMB e arquivo do iCloud ainda não materializado antes de estender a garantia a esses meios. |
 | **Antes do vídeo** | Impedir que um lote retirado ainda durante a leitura inicie a fila. Definir o tratamento de links diretos para que uma cópia pronta seja uma imagem utilizável e a escolha destrutiva identifique a entrada efetivamente afetada. |
 | **Pode esperar** | Tornar determinística a preferência de sufixo entre duas origens de pastas diferentes depois de garantidos os dois conteúdos. Mostrar a pasta ao lado de falhas homônimas e distinguir os itens deixados no raio-x dos erros de execução na entrega. Duas solicitações explícitas de Pasta nova podem continuar gerando duas pastas. |
+
+
+## Verificação da correção
+
+As filas reservam os caminhos de origem e de saída. O JPEG que volta da Lixeira conserva o próprio nome, inclusive se o PNG publicar durante a troca. Em Prontos, a ordem de publicação ainda decide qual dos homônimos de pastas diferentes recebe o sufixo. A cópia intacta passa por um temporário e o motor confere a ficha antes de anunciar a entrega.
+
+O motor grava o caminho e o SHA-256 da saída conferida antes de chamar a Lixeira. A reabertura conclui a publicação quando consegue identificar os arquivos. Se outro arquivo ocupou o destino, o app indica onde encontrar os envolvidos e conserva o registro para outra tentativa. O encerramento normal aguarda os itens ativos, inclusive os de uma fila retirada da bancada.
+
+| Ensaio no Mac | Resultado após a correção |
+|---|---|
+| Pacote Swift e build Debug | 77 testes passaram. O Xcode compilou o app e conferiu os recursos nos dois idiomas. |
+| Concorrência | Quatro testes de colisão e reserva passaram em 20 rodadas consecutivas. A conferência abriu as saídas e comparou as dimensões ou os bytes com a origem correspondente. |
+| Volumes | Oito testes passaram em cada imagem montada de APFS sensível a caixa, FAT32 e exFAT. No exFAT, a publicação usou criação exclusiva e conferência da cópia porque o volume recusou a renomeação exclusiva. |
+| Processo interrompido | Com uma Lixeira descartável, encerrei o processo antes da remoção, dentro da chamada após mover o original, antes de publicar e logo depois da publicação. Outro processo reconciliou o registro em cada caso. Com um ocupante no destino, indicou a pendência e preservou os bytes do ocupante. |
+| Retirada durante a leitura | O ensaio com o modelo do app retirou um lote automático antes da leitura. A pasta de entrada continuou só com o original. |
+| Falha individual e GPS | Das 200 tarefas, apenas a 37ª falhou após a retirada de sua origem. O lote misto com Remover entregou JPEG sem GPS e a troca por uma foto com GPS depois do raio-x impediu a cópia. |
+
+Continuam sem ensaio físico a desconexão de SMB, a materialização de um arquivo do iCloud e a perda de energia. A recuperação cobre a troca registrada. Os itens da fila que ainda aguardavam execução precisam ser submetidos de novo.
