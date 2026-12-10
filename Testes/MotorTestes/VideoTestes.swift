@@ -569,7 +569,8 @@ struct VideoTestes {
             try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
                                         disco: disco) { _ in }
         }
-        #expect(zerou.valor.load(ordering: .acquiring))
+        let zerado = zerou.valor.load(ordering: .acquiring)
+        #expect(zerado)
         #expect(try Data(contentsOf: url) == antes)
         #expect(m.nomes(m.lixeira).isEmpty)
         #expect(m.temporarios().isEmpty)
