@@ -19,11 +19,34 @@ destino="$raiz/Ferramentas/bin"
 obra="$raiz/build/ffmpeg"
 pacote="ffmpeg-$VERSAO.tar.xz"
 
-if [[ -x "$destino/ffmpeg" && -x "$destino/ffprobe" ]] && grep -qx "$VERSAO" "$destino/VERSAO" 2>/dev/null \
-   && ! grep -q "$HOME" "$destino/LICENCA-FFMPEG.txt" 2>/dev/null; then
-  echo "ffmpeg $VERSAO já está em Ferramentas/bin."
+# Confere um par ffmpeg e ffprobe e a licença: LGPL, sem GPL nem nonfree, com os codificadores e o
+# filtro que o Prumo usa, e a licença com o texto da LGPL e a origem do código. Serve para o que
+# acabou de compilar e para aceitar o que já está em Ferramentas/bin.
+conferir() {
+  local pasta="$1" licenca="$2"
+  [[ -x "$pasta/ffmpeg" && -x "$pasta/ffprobe" ]] || { echo "falta o ffmpeg ou o ffprobe"; return 1; }
+  "$pasta/ffprobe" -hide_banner -version >/dev/null 2>&1 || { echo "o ffprobe não roda"; return 1; }
+  local config
+  config="$("$pasta/ffmpeg" -hide_banner -buildconf)" || { echo "o ffmpeg não roda"; return 1; }
+  if grep -Eq -- '--enable-(gpl|nonfree)' <<<"$config"; then echo "o ffmpeg tem GPL ou nonfree"; return 1; fi
+  if grep -q "/Users/" <<<"$config"; then echo "o ffmpeg guarda um caminho com nome de usuário"; return 1; fi
+  for codificador in h264_videotoolbox hevc_videotoolbox mpeg4 aac; do
+    "$pasta/ffmpeg" -hide_banner -encoders | grep -q " $codificador " || { echo "falta o codificador $codificador"; return 1; }
+  done
+  "$pasta/ffmpeg" -hide_banner -filters | grep -q " scale_vt " || { echo "falta o filtro scale_vt"; return 1; }
+  if [[ -n "$licenca" ]]; then
+    grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$licenca" 2>/dev/null || { echo "a licença não tem o texto da LGPL"; return 1; }
+    grep -q "https://ffmpeg.org/releases/$pacote" "$licenca" || { echo "a licença não diz a origem do código"; return 1; }
+    if grep -q "/Users/" "$licenca"; then echo "a licença guarda um caminho com nome de usuário"; return 1; fi
+  fi
+  return 0
+}
+
+if grep -qx "$VERSAO" "$destino/VERSAO" 2>/dev/null && motivo="$(conferir "$destino" "$destino/LICENCA-FFMPEG.txt")"; then
+  echo "ffmpeg $VERSAO já está em Ferramentas/bin e confere."
   exit 0
 fi
+[[ -d "$destino" ]] && echo "Compilando de novo: ${motivo:-versão diferente}."
 
 mkdir -p "$obra" "$destino"
 cd "$obra"
@@ -67,15 +90,6 @@ cd "ffmpeg-$VERSAO"
 
 make -j"$(sysctl -n hw.ncpu)" ffmpeg ffprobe
 
-if ./ffmpeg -hide_banner -buildconf | grep -Eq -- '--enable-(gpl|nonfree)'; then
-  echo "error: o ffmpeg saiu com GPL ou nonfree."
-  exit 1
-fi
-for codificador in h264_videotoolbox hevc_videotoolbox mpeg4 aac; do
-  ./ffmpeg -hide_banner -encoders | grep -q " $codificador " || { echo "error: falta o codificador $codificador."; exit 1; }
-done
-./ffmpeg -hide_banner -filters | grep -q " scale_vt " || { echo "error: falta o filtro scale_vt."; exit 1; }
-
 cp ffmpeg ffprobe "$destino/"
 cp COPYING.LGPLv2.1 "$destino/LICENCA-FFMPEG.txt"
 {
@@ -83,5 +97,10 @@ cp COPYING.LGPLv2.1 "$destino/LICENCA-FFMPEG.txt"
   echo "Compilado com:"
   ./ffmpeg -hide_banner -buildconf
 } >> "$destino/LICENCA-FFMPEG.txt"
+if ! motivo="$(conferir "$destino" "$destino/LICENCA-FFMPEG.txt")"; then
+  rm -f "$destino/VERSAO"
+  echo "error: $motivo."
+  exit 1
+fi
 echo "$VERSAO" > "$destino/VERSAO"
 echo "Pronto: ffmpeg $VERSAO em Ferramentas/bin."

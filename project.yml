@@ -36,21 +36,19 @@ targets:
         type: file
         buildPhase: resources
       # ffmpeg e ffprobe LGPL, compilados por Ferramentas/compilar-ffmpeg.sh, ao lado do
-      # executável (Contents/MacOS) e assinados na cópia. A licença vai em Resources.
+      # executável (Contents/MacOS) e assinados na cópia. A licença vai em Resources. Sem eles
+      # o xcodegen para: um projeto gerado sem os arquivos ficaria sem a fase de cópia.
       - path: Ferramentas/bin/ffmpeg
-        optional: true
         buildPhase:
           copyFiles:
             destination: executables
         attributes: [CodeSignOnCopy]
       - path: Ferramentas/bin/ffprobe
-        optional: true
         buildPhase:
           copyFiles:
             destination: executables
         attributes: [CodeSignOnCopy]
       - path: Ferramentas/bin/LICENCA-FFMPEG.txt
-        optional: true
         buildPhase: resources
     dependencies:
       - package: PrumoModulos
@@ -101,6 +99,31 @@ targets:
             fi
           done
     postBuildScripts:
+      # O app que sai do build tem que levar as ferramentas e a licença de verdade, conferidas no
+      # produto final e não na pasta de origem.
+      - name: Conferir ffmpeg no app
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ffmpeg
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ffprobe
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LICENCA-FFMPEG.txt
+        script: |
+          app="$TARGET_BUILD_DIR"
+          for ferramenta in ffmpeg ffprobe; do
+            if [ ! -x "$app/$EXECUTABLE_FOLDER_PATH/$ferramenta" ]; then
+              echo "error: o app saiu sem $ferramenta em Contents/MacOS. Rode Ferramentas/compilar-ffmpeg.sh e xcodegen de novo."
+              exit 1
+            fi
+          done
+          licenca="$app/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENCA-FFMPEG.txt"
+          if ! grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$licenca" 2>/dev/null; then
+            echo "error: o app saiu sem a licença do ffmpeg."
+            exit 1
+          fi
+          if "$app/$EXECUTABLE_FOLDER_PATH/ffmpeg" -hide_banner -buildconf | grep -Eq -- '--enable-(gpl|nonfree)'; then
+            echo "error: o ffmpeg do app tem GPL ou nonfree."
+            exit 1
+          fi
       - name: Conferir idiomas
         basedOnDependencyAnalysis: false
         inputFiles:

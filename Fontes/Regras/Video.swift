@@ -74,11 +74,16 @@ public struct FichaDeVideo: Sendable, Hashable, Codable {
     public var audio: String?
     public var taxaDeAudio: Int?
     public var duracao: Double
+    /// Duração de cada faixa, quando o recipiente informa. A conferência compara faixa com faixa:
+    /// a duração do arquivo pode vir só da faixa mais longa.
+    public var duracaoDoVideo: Double?
+    public var duracaoDoAudio: Double?
     public var bytes: Int64
 
     public init(codec: String, largura: Int, altura: Int, bits: Int = 8, hdr: Bool = false,
                 quadrosPorSegundo: Double = 30, quadrosVariaveis: Bool = false, rotacao: Int = 0,
-                audio: String? = "aac", taxaDeAudio: Int? = 48000, duracao: Double, bytes: Int64) {
+                audio: String? = "aac", taxaDeAudio: Int? = 48000, duracao: Double,
+                duracaoDoVideo: Double? = nil, duracaoDoAudio: Double? = nil, bytes: Int64) {
         self.codec = codec
         self.largura = largura
         self.altura = altura
@@ -90,6 +95,8 @@ public struct FichaDeVideo: Sendable, Hashable, Codable {
         self.audio = audio
         self.taxaDeAudio = taxaDeAudio
         self.duracao = duracao
+        self.duracaoDoVideo = duracaoDoVideo
+        self.duracaoDoAudio = duracaoDoAudio
         self.bytes = bytes
     }
 
@@ -143,8 +150,39 @@ public struct FichaDeVideo: Sendable, Hashable, Codable {
             audio: audio?["codec_name"] as? String,
             taxaDeAudio: Int(audio?["sample_rate"] as? String ?? ""),
             duracao: duracao,
+            duracaoDoVideo: duracaoDaFaixa(video),
+            duracaoDoAudio: audio.flatMap(duracaoDaFaixa),
             bytes: bytes
         )
+    }
+
+    /// Duração de uma faixa: o campo "duration" (MP4, MOV) ou a etiqueta DURATION (Matroska).
+    static func duracaoDaFaixa(_ fluxo: [String: Any]) -> Double? {
+        if let texto = fluxo["duration"] as? String, let valor = Double(texto) { return valor }
+        let etiquetas = fluxo["tags"] as? [String: Any] ?? [:]
+        guard let texto = (etiquetas["DURATION"] ?? etiquetas["duration"]) as? String else { return nil }
+        // "00:00:10.000000000"
+        let partes = texto.split(separator: ":").compactMap { Double($0) }
+        guard partes.count == 3 else { return nil }
+        return partes[0] * 3600 + partes[1] * 60 + partes[2]
+    }
+
+    /// A saída cobre a mesma duração do original em cada faixa. Folga de três quadros (no mínimo
+    /// 0,15 s), fixa, para não crescer com o tamanho do vídeo.
+    public func cobre(_ original: FichaDeVideo) -> Bool {
+        let quadro = 1 / max(original.quadrosPorSegundo, 1)
+        let folga = max(0.15, 3 * quadro)
+        func perto(_ a: Double?, _ b: Double?) -> Bool {
+            guard let b else { return true }
+            guard let a else { return false }
+            return abs(a - b) <= folga
+        }
+        let videoOriginal = original.duracaoDoVideo ?? original.duracao
+        guard perto(duracaoDoVideo ?? duracao, videoOriginal) else { return false }
+        if original.audio != nil {
+            guard audio != nil, perto(duracaoDoAudio ?? duracao, original.duracaoDoAudio ?? original.duracao) else { return false }
+        }
+        return abs(duracao - original.duracao) <= folga
     }
 
     /// "30000/1001" em número.

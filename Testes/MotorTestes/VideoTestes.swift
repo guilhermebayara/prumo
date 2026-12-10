@@ -263,4 +263,100 @@ struct VideoTestes {
         #expect(prontos == 3)
         #expect(progressos >= 3)
     }
+
+    // MARK: Revisão do PR 24
+
+    @Test("Saída com a imagem cortada e o áudio inteiro não passa na conferência")
+    func imagemTemDeChegarAoFim() throws {
+        let m = try Mesa()
+        let entrada = try m.clipe("entrada.mov", .h264, segundos: 10)
+        let original = try Video.ficha(de: entrada)
+        let saida = m.pasta.appendingPathComponent("curto.mp4")
+        let ffmpeg = try #require(Ferramentas.ffmpeg)
+        let r = try Processo.rodar(ffmpeg, [
+            "-v", "error", "-t", "2", "-i", entrada.path, "-i", entrada.path,
+            "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-n", saida.path,
+        ])
+        try #require(r.status == 0)
+        #expect(!Video.conferir(saida, original: original, ajustes: telao, soRecipiente: false))
+        #expect(!Video.conferir(saida, original: original, ajustes: telao, soRecipiente: true))
+    }
+
+    @Test("Troca só de recipiente não aceita áudio diferente do original")
+    func remuxComOutroAudio() throws {
+        let m = try Mesa()
+        let entrada = try m.clipe("entrada.mov", .h264, segundos: 3)
+        let original = try Video.ficha(de: entrada)
+        let saida = m.pasta.appendingPathComponent("outro.mp4")
+        let ffmpeg = try #require(Ferramentas.ffmpeg)
+        let r = try Processo.rodar(ffmpeg, ["-v", "error", "-i", entrada.path, "-c:v", "copy",
+                                            "-c:a", "aac", "-ar", "44100", "-n", saida.path])
+        try #require(r.status == 0)
+        #expect(!Video.conferir(saida, original: original, ajustes: telao, soRecipiente: true))
+    }
+
+    @Test("Parar chega ao processo mesmo quando ele não escreve nada")
+    func processoCalado() async throws {
+        let inicio = Date.now
+        let tarefa = Task.detached { try Processo.rodar(URL(fileURLWithPath: "/bin/sleep"), ["10"]) }
+        try await Task.sleep(for: .milliseconds(250))
+        tarefa.cancel()
+        let r = try await tarefa.value
+        #expect(r.cancelado)
+        #expect(Date.now.timeIntervalSince(inicio) < 3)
+    }
+
+    @Test("Processo calado além do prazo é encerrado")
+    func processoPreso() throws {
+        let inicio = Date.now
+        let r = try Processo.rodar(URL(fileURLWithPath: "/bin/sleep"), ["10"], silencio: 0.5)
+        #expect(r.calado)
+        #expect(r.status != 0)
+        #expect(Date.now.timeIntervalSince(inicio) < 3)
+    }
+
+    @Test("Parar depois da conferência e antes da troca não toca no original", arguments: [Originais.lixeira, .sobrescrever])
+    func pararAntesDaTroca(originais: Originais) async throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let disco = m.disco
+        let resultado = await Task.detached {
+            Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: nil,
+                                            disco: disco, antesDaTroca: { withUnsafeCurrentTask { $0?.cancel() } }) { _ in }
+            }
+        }.value
+        #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.temporarios().isEmpty)
+        #expect(m.nomes(m.lixeira).isEmpty)
+    }
+
+    @Test("Edição de um byte com a data reposta durante a conversão não se perde", arguments: [Originais.lixeira, .sobrescrever])
+    func edicaoComDataReposta(originais: Originais) throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let data = Date(timeIntervalSince1970: 1_800_000_000)
+        try FileManager.default.setAttributes([.modificationDate: data], ofItemAtPath: url.path)
+        let ficha = try Video.ficha(de: url)
+        var editou = false
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: nil,
+                                        disco: m.disco) { fracao in
+                guard fracao >= 1, !editou else { return }
+                editou = true
+                let h = try! FileHandle(forWritingTo: url)
+                try! h.seek(toOffset: 40)
+                try! h.write(contentsOf: Data([0x5A]))
+                try! h.close()
+                try! FileManager.default.setAttributes([.modificationDate: data], ofItemAtPath: url.path)
+            }
+        }
+        #expect(editou)
+        let depois = try Data(contentsOf: url)
+        #expect(depois[40] == 0x5A)
+        #expect(m.temporarios().isEmpty)
+    }
 }

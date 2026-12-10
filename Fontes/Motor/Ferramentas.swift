@@ -26,16 +26,28 @@ public enum Ferramentas {
 }
 
 /// Um processo de linha de comando, rodado até o fim na tarefa atual. Cada linha da saída padrão
-/// passa por `aoLer`; se a tarefa for cancelada, o processo é encerrado.
+/// passa por `aoLer`. A espera não depende do processo escrever nada: a cada fração de segundo
+/// confere se a tarefa foi cancelada e se o processo passou do tempo calado. Nos dois casos o
+/// processo recebe SIGTERM e, se não sair em alguns segundos, SIGKILL.
 enum Processo {
     struct Resultado {
         let status: Int32
         let saida: Data
         let erros: String
         let cancelado: Bool
+        /// Ficou calado além de `silencio` e foi encerrado.
+        let calado: Bool
     }
 
-    static func rodar(_ executavel: URL, _ argumentos: [String], aoLer: (String) -> Void = { _ in }) throws -> Resultado {
+    /// Intervalo entre as conferências da espera.
+    static let passo: TimeInterval = 0.1
+    /// Quanto o processo tem para sair depois do SIGTERM antes do SIGKILL.
+    static let prazoDoSinal: TimeInterval = 3
+
+    /// `silencio`: quanto tempo o processo pode ficar sem escrever nada, em nenhuma das duas
+    /// saídas, antes de ser encerrado.
+    static func rodar(_ executavel: URL, _ argumentos: [String], silencio: TimeInterval = 120,
+                      aoLer: (String) -> Void = { _ in }) throws -> Resultado {
         let processo = Process()
         processo.executableURL = executavel
         processo.arguments = argumentos
@@ -45,54 +57,105 @@ enum Processo {
         processo.standardOutput = saida
         processo.standardError = erros
 
-        // Os erros correm à parte, para o processo nunca travar com o cano de erro cheio.
         let coletor = Coletor()
+        saida.fileHandleForReading.readabilityHandler = { handle in
+            let dados = handle.availableData
+            if dados.isEmpty {
+                handle.readabilityHandler = nil
+                coletor.fimDaSaida()
+            } else {
+                coletor.juntarSaida(dados)
+            }
+        }
         erros.fileHandleForReading.readabilityHandler = { handle in
             let dados = handle.availableData
-            if !dados.isEmpty { coletor.juntar(dados) }
+            if dados.isEmpty {
+                handle.readabilityHandler = nil
+                coletor.fimDosErros()
+            } else {
+                coletor.juntarErros(dados)
+            }
+        }
+        let terminou = DispatchSemaphore(value: 0)
+        processo.terminationHandler = { _ in terminou.signal() }
+
+        do {
+            try processo.run()
+        } catch {
+            saida.fileHandleForReading.readabilityHandler = nil
+            erros.fileHandleForReading.readabilityHandler = nil
+            throw error
         }
 
-        try processo.run()
         var tudo = Data()
         var pendente = Data()
         var cancelado = false
-        let leitor = saida.fileHandleForReading
-        while true {
-            let dados = leitor.availableData
-            if dados.isEmpty { break }
-            if Task.isCancelled && !cancelado {
-                cancelado = true
-                processo.terminate()
-            }
-            tudo.append(dados)
-            pendente.append(dados)
+        var calado = false
+        var sinalEm: Date?
+        func entregarLinhas() {
+            let novos = coletor.tirarSaida()
+            guard !novos.isEmpty else { return }
+            tudo.append(novos)
+            pendente.append(novos)
             while let fim = pendente.firstIndex(of: 0x0A) {
                 let linha = String(decoding: pendente[pendente.startIndex..<fim], as: UTF8.self)
                 pendente.removeSubrange(pendente.startIndex...fim)
                 aoLer(linha)
             }
         }
-        processo.waitUntilExit()
+
+        while terminou.wait(timeout: .now() + passo) == .timedOut {
+            entregarLinhas()
+            if sinalEm == nil {
+                if Task.isCancelled {
+                    cancelado = true
+                } else if Date.now.timeIntervalSince(coletor.ultimaNoticia) > silencio {
+                    calado = true
+                }
+                if cancelado || calado {
+                    sinalEm = .now
+                    processo.terminate()
+                }
+            } else if let sinalEm, Date.now.timeIntervalSince(sinalEm) > prazoDoSinal {
+                kill(processo.processIdentifier, SIGKILL)
+            }
+        }
+
+        // O processo saiu. As saídas fecham logo depois; um filho que herdou o cano não pode
+        // prender a fila, então a espera pelo fim delas tem prazo.
+        let limite = Date.now.addingTimeInterval(1)
+        while !coletor.fechou && Date.now < limite { Thread.sleep(forTimeInterval: 0.01) }
+        saida.fileHandleForReading.readabilityHandler = nil
         erros.fileHandleForReading.readabilityHandler = nil
-        coletor.juntar(erros.fileHandleForReading.readDataToEndOfFile())
-        return Resultado(status: processo.terminationStatus, saida: tudo, erros: coletor.texto,
-                         cancelado: cancelado || Task.isCancelled)
+        entregarLinhas()
+        if !pendente.isEmpty { aoLer(String(decoding: pendente, as: UTF8.self)) }
+
+        return Resultado(status: processo.terminationStatus, saida: tudo, erros: coletor.textoDosErros,
+                         cancelado: cancelado || Task.isCancelled, calado: calado)
     }
 
     private final class Coletor: @unchecked Sendable {
         private let trava = NSLock()
-        private var dados = Data()
+        private var saida = Data()
+        private var erros = Data()
+        private var fimSaida = false
+        private var fimErros = false
+        private var noticia = Date.now
 
-        func juntar(_ novos: Data) {
-            trava.lock()
-            dados.append(novos)
-            trava.unlock()
+        func juntarSaida(_ dados: Data) { trava.withLock { saida.append(dados); noticia = .now } }
+        func juntarErros(_ dados: Data) { trava.withLock { erros.append(dados); noticia = .now } }
+        func fimDaSaida() { trava.withLock { fimSaida = true } }
+        func fimDosErros() { trava.withLock { fimErros = true } }
+
+        func tirarSaida() -> Data {
+            trava.withLock {
+                defer { saida.removeAll() }
+                return saida
+            }
         }
 
-        var texto: String {
-            trava.lock()
-            defer { trava.unlock() }
-            return String(decoding: dados, as: UTF8.self)
-        }
+        var ultimaNoticia: Date { trava.withLock { noticia } }
+        var fechou: Bool { trava.withLock { fimSaida && fimErros } }
+        var textoDosErros: String { trava.withLock { String(decoding: erros, as: UTF8.self) } }
     }
 }

@@ -12,7 +12,7 @@ public enum Video {
         let resultado: Processo.Resultado
         do {
             resultado = try Processo.rodar(ffprobe, ["-v", "error", "-print_format", "json",
-                                                     "-show_format", "-show_streams", url.path])
+                                                     "-show_format", "-show_streams", url.path], silencio: 30)
         } catch {
             throw .naoAbriu
         }
@@ -41,32 +41,38 @@ public enum Video {
             throw .naoGravou
         }
         if resultado.cancelado { throw .paradoNoMeio }
-        guard resultado.status == 0 else { throw .naoGravou }
+        guard resultado.status == 0, !resultado.calado else { throw .naoGravou }
         progresso(1)
     }
 
-    /// Confere a saída: abre no ffprobe com o codec, a cor e a duração esperados, tem áudio se o
-    /// original tinha, e decodifica do começo ao fim sem erro.
+    /// Confere a saída: abre no ffprobe com o codec e a cor esperados, cada faixa cobre a mesma
+    /// duração do original, o áudio sai como o perfil pede (ou igual ao original, quando só troca
+    /// o recipiente), e o arquivo decodifica do começo ao fim sem erro.
     static func conferir(_ saida: URL, original: FichaDeVideo, ajustes: AjustesDeVideo, soRecipiente: Bool) -> Bool {
         guard let ffmpeg = Ferramentas.ffmpeg,
               let gravada = try? ficha(de: saida) else { return false }
-        let codecEsperado = soRecipiente ? original.codec : ajustes.codec.nomeNoFFprobe
-        guard gravada.codec == codecEsperado else { return false }
-        if !soRecipiente {
-            guard gravada.bits == 8, !gravada.hdr, gravada.rotacao == 0 else { return false }
+        if soRecipiente {
+            guard gravada.codec == original.codec, gravada.bits == original.bits, gravada.hdr == original.hdr,
+                  gravada.audio == original.audio, gravada.taxaDeAudio == original.taxaDeAudio
+            else { return false }
+        } else {
+            guard gravada.codec == ajustes.codec.nomeNoFFprobe, gravada.bits == 8, !gravada.hdr, gravada.rotacao == 0
+            else { return false }
             if original.audio != nil {
                 guard gravada.audio == "aac", gravada.taxaDeAudio == 48000 else { return false }
+            } else {
+                guard gravada.audio == nil else { return false }
             }
         }
-        guard (gravada.audio != nil) == (original.audio != nil) else { return false }
-        let folga = max(0.5, original.duracao * 0.02)
-        guard abs(gravada.duracao - original.duracao) <= folga else { return false }
+        guard gravada.cobre(original) else { return false }
 
-        // Decodifica tudo: um arquivo cortado ou com quadro quebrado não passa.
+        // Decodifica tudo: um arquivo cortado ou com quadro quebrado não passa. O progresso vai
+        // para a saída padrão só para o processo nunca ficar calado durante a espera.
         guard let resultado = try? Processo.rodar(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-xerror",
+                                                           "-nostats", "-progress", "pipe:1",
                                                            "-i", saida.path, "-f", "null", "-"])
         else { return false }
-        return resultado.status == 0 && !resultado.cancelado
+        return resultado.status == 0 && !resultado.cancelado && !resultado.calado
             && resultado.erros.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

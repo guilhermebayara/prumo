@@ -184,8 +184,11 @@ public enum Gravacao {
                            disco: .real, progresso: progresso)
     }
 
+    /// `antesDaTroca` roda logo antes do ponto sem volta; os testes usam para chegar ali com a
+    /// tarefa cancelada.
     static func converterVideo(_ origem: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
                                originais: Originais, pastaNova: URL?, disco: Disco,
+                               antesDaTroca: () -> Void = {},
                                progresso: (Double) -> Void) throws(ErroDoPrumo) -> Gravado {
         let fm = FileManager.default
         guard let identidade = Identidade(origem), identidade.bytes == ficha.bytes else { throw .originalMudou }
@@ -222,6 +225,14 @@ public enum Gravacao {
         }
         copiarDatas(de: origem, para: temporario)
         let bytes = Int64((try? temporario.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        // O ponto sem volta é a troca com o original. Um Parar que chega até aqui ganha: a saída
+        // conferida é descartada e o original fica. Depois daqui, a troca vai até o fim, como na
+        // imagem.
+        antesDaTroca()
+        if Task.isCancelled {
+            descartar()
+            throw .paradoNoMeio
+        }
         return try assentar(temporario, origem: origem, identidade: identidade, originais: originais,
                             pasta: pasta, nome: nomeDesejado, bytes: bytes, disco: disco)
     }
@@ -292,20 +303,29 @@ struct Disco: Sendable {
     )
 }
 
-/// O que identifica o arquivo lido: o mesmo inode, o mesmo tamanho e a mesma data de modificação.
+/// O que identifica o arquivo lido: o mesmo inode, o mesmo tamanho, a mesma data de modificação e
+/// a mesma data de alteração (ctime). A data de modificação pode ser reposta por quem edita; a de
+/// alteração, não: qualquer escrita ou troca de atributo a move.
 struct Identidade: Equatable {
-    let arquivo: String
+    let volume: Int32
+    let inode: UInt64
     let bytes: Int64
-    let modificacao: Date
+    let modificacao: timespec
+    let alteracao: timespec
 
     init?(_ url: URL) {
-        let chaves: Set<URLResourceKey> = [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey]
-        guard let valores = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: chaves),
-              let id = valores.fileResourceIdentifier, let tamanho = valores.fileSize,
-              let data = valores.contentModificationDate
-        else { return nil }
-        arquivo = String(describing: id)
-        bytes = Int64(tamanho)
-        modificacao = data
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        volume = info.st_dev
+        inode = info.st_ino
+        bytes = Int64(info.st_size)
+        modificacao = info.st_mtimespec
+        alteracao = info.st_ctimespec
+    }
+
+    static func == (a: Identidade, b: Identidade) -> Bool {
+        a.volume == b.volume && a.inode == b.inode && a.bytes == b.bytes
+            && a.modificacao.tv_sec == b.modificacao.tv_sec && a.modificacao.tv_nsec == b.modificacao.tv_nsec
+            && a.alteracao.tv_sec == b.alteracao.tv_sec && a.alteracao.tv_nsec == b.alteracao.tv_nsec
     }
 }

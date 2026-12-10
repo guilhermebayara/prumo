@@ -179,4 +179,32 @@ struct VideoTestes {
         #expect(!GrupoDoRaioX.outroTipo.converte)
         #expect(Veredito.outroTipo(.video).grupo == .outroTipo)
     }
+
+    @Test("Cada faixa tem que cobrir a duração do original")
+    func cobertura() {
+        let original = FichaDeVideo(codec: "h264", largura: 1920, altura: 1080, quadrosPorSegundo: 30,
+                                    duracao: 10, duracaoDoVideo: 10, duracaoDoAudio: 10, bytes: 1)
+        func saida(_ video: Double, _ audio: Double?) -> FichaDeVideo {
+            FichaDeVideo(codec: "h264", largura: 1920, altura: 1080, audio: audio == nil ? nil : "aac",
+                         duracao: max(video, audio ?? 0), duracaoDoVideo: video, duracaoDoAudio: audio, bytes: 1)
+        }
+        #expect(saida(10, 10).cobre(original))
+        #expect(saida(10.05, 9.98).cobre(original))
+        #expect(!saida(2, 10).cobre(original))
+        #expect(!saida(10, 2).cobre(original))
+        #expect(!saida(9.6, 9.6).cobre(original))
+        #expect(!saida(10, nil).cobre(original))
+    }
+
+    @Test("Duração da faixa pelo campo ou pela etiqueta do Matroska")
+    func duracaoDaFaixa() throws {
+        let json = """
+        {"streams":[{"codec_type":"video","codec_name":"h264","width":640,"height":360,"r_frame_rate":"30/1",
+          "avg_frame_rate":"30/1","tags":{"DURATION":"00:01:02.500000000"}},
+          {"codec_type":"audio","codec_name":"aac","sample_rate":"48000","duration":"62.48"}],"format":{"duration":"62.5"}}
+        """
+        let ficha = try #require(FichaDeVideo.doFFprobe(Data(json.utf8), bytes: 1))
+        #expect(ficha.duracaoDoVideo == 62.5)
+        #expect(ficha.duracaoDoAudio == 62.48)
+    }
 }
