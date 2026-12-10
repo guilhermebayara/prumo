@@ -817,6 +817,20 @@ struct MotorDeLoteTestes {
             try Disco.real.mover(de, para)
             if para == destino { throw POSIXError(.ETIMEDOUT) }
         }
+        // No exFAT não há RENAME_EXCL: a publicação é por cópia, com inode novo, e o motor não tem
+        // como provar que a cópia é desta tarefa. Ali o erro injetado vira falha, com o original salvo.
+        let x = pasta.appendingPathComponent("x"), y = pasta.appendingPathComponent("y")
+        try Data([1]).write(to: x)
+        defer { try? FileManager.default.removeItem(at: x); try? FileManager.default.removeItem(at: y) }
+        guard renamex_np(x.path, y.path, UInt32(RENAME_EXCL)) == 0 else {
+            #expect(throws: ErroDoPrumo.naoGravou) {
+                try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno, originais: modo,
+                                       pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
+            }
+            #expect(try conteudo(origem) == original)
+            return
+        }
+        try FileManager.default.removeItem(at: y)
         let gravado = try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno,
                                              originais: modo, pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
         #expect(gravado.saida == destino)

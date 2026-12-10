@@ -128,21 +128,9 @@ public enum Gravacao {
 
         case .sobrescrever where NomesDeSaida.mesmoNome(nomeDesejado, origem.lastPathComponent):
             // Troca atômica no lugar: o original só some quando a saída já ocupa o nome.
+            let saida: URL
             do {
-                let saida = try disco.trocar(origem, temporario) ?? origem
-                // Com permuta, o que saiu do nome está agora no caminho do temporário.
-                if let saiu = VersaoDoArquivo(temporario) {
-                    guard saiu.mesmoArquivo(versao) else {
-                        // Outro app salvou neste caminho depois da conferência: a foto dele volta.
-                        if renamex_np(temporario.path, origem.path, UInt32(RENAME_SWAP)) == 0 {
-                            descartar()
-                            throw ErroDoPrumo.originalMudou
-                        }
-                        throw ErroDoPrumo.trocaIncerta(origem.path, temporario.path)
-                    }
-                    descartar()
-                }
-                return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
+                saida = try disco.trocar(origem, temporario) ?? origem
             } catch {
                 // A URL de trabalho pode agora conter o único original.
                 let deslocado = (error as NSError).userInfo["NSFileOriginalItemLocationKey"] as? URL
@@ -161,6 +149,19 @@ public enum Gravacao {
                 // Sem confirmação do volume, preserve as duas localizações para inspeção.
                 throw .trocaIncerta(origem.path, temporario.path)
             }
+            // Com permuta, o que saiu do nome está agora no caminho do temporário.
+            if let saiu = VersaoDoArquivo(temporario) {
+                guard saiu.mesmoArquivo(versao) else {
+                    // Outro app salvou neste caminho depois da conferência: a foto dele volta.
+                    guard renamex_np(temporario.path, origem.path, UInt32(RENAME_SWAP)) == 0 else {
+                        throw .trocaIncerta(origem.path, temporario.path)
+                    }
+                    descartar()
+                    throw .originalMudou
+                }
+                descartar()
+            }
+            return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
 
         case .lixeira, .sobrescrever:
             let destino: URL
@@ -425,7 +426,7 @@ struct Disco: Sendable {
                 do { return try mandar(url) } catch {
                     // Só tenta de novo se a mesma foto continua no lugar. Outra que tenha chegado ao
                     // caminho depois do erro fica onde está.
-                    guard tentativa < 3, antes != nil, VersaoDoArquivo(url).mesmoArquivo(antes) else { throw error }
+                    guard tentativa < 3, antes != nil, VersaoDoArquivo(url)?.mesmoArquivo(antes) == true else { throw error }
                     tentativa += 1
                     usleep(100_000)
                 }
