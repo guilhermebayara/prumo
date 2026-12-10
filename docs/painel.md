@@ -1,7 +1,7 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 10/12/2026 (motor de lote e colisão atômica na homologação, PRs 20, 19 e 23).
+Atualizado: 10/12/2026 (vídeo para telão na homologação, PR 24).
 Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção (a 1.0 é a primeira com nome, ainda sem pedra escolhida).
 
 ## Situação
@@ -29,12 +29,12 @@ Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção
 ## A construir
 
 - Motor de lote revisado na homologação (PRs 20, 19 e 23, 10/12): reserva do nome final e do original por nome e identidade, cópia exclusiva no exFAT com retomada na reabertura, permuta no Sobrescrever do APFS. Duas revisões do Codex tratadas; 92 testes no APFS e 10 rodadas inteiras em exFAT no Mac. No exFAT, Sobrescrever no mesmo nome aceita a janela curta (Gui, 10/12, docs/decisoes.md).
-- Vídeo (PR 24) entra depois, sobre o passo 4 comum.
+- Vídeo para telão na homologação (PR 24, 10/12): ffmpeg 9.1 LGPL dentro do app, raio-x de vídeo, receitas Telão em H.264 e em MPEG-4, HDR do iPhone para SDR, um vídeo de cada vez na fila, e o mesmo passo 4 da imagem. Seis rodadas do Codex até recomendar o merge; 137 testes no Mac. Falta abrir o app com clipes de teste e tirar capturas. Fica para depois o descarte pelo caminho quando a pasta foi trocada, que só erra se outro processo adivinhar o nome aleatório do temporário.
 
 - Subir o MARKETING_VERSION do project.yml de 0.1 para 0.2.0, em PR próprio (decidido em 08/12).
 - Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac.
 - Ambientes na homologação (07/12): trilho com Bancada, Comprimir e Converter, receitas favoritas, janela pequena (⌥⌘2 e ⌥⌘3) e menu do Dock. Pendrive, Entrega e Compactar entram no trilho quando ganharem motor (Gui, 07/12). Conferidos no Mac pelo Gui em 07/12, arrastos e menu do Dock incluídos.
-- Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
+- Ferramentas embutidas: os otimizadores sem perda de imagem (o ffmpeg já entrou com o PR 24).
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).
 - Referência, sem decisão nem data (Gui, 10/12): ideias tiradas de um conversor universal de arquivos de outra pessoa (https://claude.ai/artifact/VYTNG7sxfM26e9qhHxCCxF), para consultar quando a frente correspondente chegar.
   - Prévia do próprio arquivo em cada formato antes de salvar, que caberia na Bancada como comparação de saída de uma receita.
