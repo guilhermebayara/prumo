@@ -71,19 +71,12 @@ public enum RaioX {
     public static func avaliar(_ ficha: FichaDeImagem, _ ajustes: AjustesDeImagem,
                                gravaveis: Set<FormatoDeImagem> = Set(FormatoDeImagem.saidas)) -> Veredito {
         if ficha.formato == .outro { return .ilegivel }
-        if ajustes.soHEIC {
-            guard ficha.formato == .heic else { return .noPrumo }
-            let destino = ajustes.formato ?? .jpeg
-            if destino == .heic { return .noPrumo }
-            return gravaveis.contains(destino) ? .fora([.heic(para: destino)]) : .semSuporte(destino)
-        }
-
         var motivos: [Motivo] = []
         let destino = ajustes.formatoDeSaida(para: ficha.formato)
         if destino != ficha.formato {
             motivos.append(ficha.formato == .heic ? .heic(para: destino) : .formato(de: ficha.formato, para: destino))
         }
-        if let limite = ajustes.ladoMaximo, ficha.maiorLado > limite {
+        if !ajustes.soHEIC, let limite = ajustes.ladoMaximo, ficha.maiorLado > limite {
             motivos.append(.grande(lado: ficha.maiorLado, limite: limite))
         }
         if ajustes.metadados == .remover && (ficha.temMetadados || ficha.temGPS) {

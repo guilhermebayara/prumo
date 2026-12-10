@@ -241,7 +241,7 @@ public enum RotuloDoRecorte: Sendable {
     }
 
     public static func explicaFormato(_ formato: FormatoDeImagem?, soHEIC: Bool, _ idioma: Idioma) -> String {
-        if soHEIC { return idioma.texto("Só o que chega em HEIC muda; o resto segue como está.", "Only HEIC files change; the rest stay as they are.") }
+        if soHEIC { return idioma.texto("Só as fotos HEIC mudam de formato.", "Only HEIC photos change format.") }
         guard let formato else { return idioma.texto("Cada arquivo fica no formato em que chegou.", "Each file keeps the format it arrived in.") }
         return idioma.texto("Tudo sai em \(formato.nome).", "Everything comes out as \(formato.nome).")
     }
