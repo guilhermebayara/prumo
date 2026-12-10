@@ -32,9 +32,13 @@ public enum Textos {
     public static func filaDetalhe(intactos: Int, originais: Originais, _ idioma: Idioma) -> String {
         if intactos == 0 { return idioma.texto("os originais estão a salvo até cada arquivo ficar pronto", "originals stay safe until each file is done") }
         switch originais {
+        case .pastaNova where intactos == 1:
+            return idioma.texto("o 1 no prumo já foi copiado para a pasta nova", "the 1 in plumb was already copied to the new folder")
         case .pastaNova:
             return idioma.texto("os \(intactos) no prumo já foram copiados para a pasta nova",
                                 "the \(intactos) in plumb were already copied to the new folder")
+        case .lixeira where intactos == 1, .sobrescrever where intactos == 1:
+            return idioma.texto("o 1 no prumo fica onde está", "the 1 in plumb stays where it is")
         case .lixeira, .sobrescrever:
             return idioma.texto("os \(intactos) no prumo ficam onde estão", "the \(intactos) in plumb stay where they are")
         }
