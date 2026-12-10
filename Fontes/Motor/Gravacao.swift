@@ -153,9 +153,11 @@ public enum Gravacao {
                 let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover,
                                                    conferir: { Recuperacao.assinatura($0) == assinatura })
                 guard publicadoConfere(saida) else {
-                    // O original não mudou. A saída sai se ainda for o inode desta tarefa.
-                    if VersaoDoArquivo(saida).map({ $0.volume == conferido.volume && $0.inode == conferido.inode }) == true {
-                        unlink(saida.path)
+                    // O original não mudou. A saída é o nome que esta tarefa acabou de criar com
+                    // exclusividade (RENAME_EXCL, ou O_EXCL na cópia do exFAT), então sai. Se não
+                    // sair, o erro diz onde ela ficou.
+                    if unlink(saida.path) != 0, !Recuperacao.ausente(saida) {
+                        throw ErroDoPrumo.trocaIncerta(saida.path, temporario.path)
                     }
                     throw ErroDoPrumo.conferenciaFalhou
                 }
