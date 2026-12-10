@@ -1,7 +1,7 @@
 # Painel: Prumo
 
 Quem escreve aqui é o coordenador do Prumo. Regras em CLAUDE.md.
-Atualizado: 10/12/2026 (referências do conversor universal).
+Atualizado: 10/12/2026 (motor de lote e colisão atômica na homologação, PRs 20, 19 e 23).
 Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção (a 1.0 é a primeira com nome, ainda sem pedra escolhida).
 
 ## Situação
@@ -28,10 +28,11 @@ Versão atual: 0.2.0. Série de nomes das versões MAIOR: pedras de construção
 
 ## A construir
 
-- Com o Codex (09/12): revisão do motor de lote inteiro (docs/revisoes/motor-lote.md), teste de colisão em paralelo (docs/prompts/colisao-paralela.md) e brief das ferramentas embutidas (docs/prompts/ferramentas-embutidas.md). Cada um volta em PR próprio; os achados da revisão são pesados antes do vídeo.
+- Motor de lote revisado na homologação (PRs 20, 19 e 23, 10/12): reserva do nome final e do original por nome e identidade, cópia exclusiva no exFAT com retomada na reabertura, permuta no Sobrescrever do APFS. Duas revisões do Codex tratadas; 92 testes no APFS e 10 rodadas inteiras em exFAT no Mac. No exFAT, Sobrescrever no mesmo nome aceita a janela curta (Gui, 10/12, docs/decisoes.md).
+- Vídeo (PR 24) entra depois, sobre o passo 4 comum.
 
 - Subir o MARKETING_VERSION do project.yml de 0.1 para 0.2.0, em PR próprio (decidido em 08/12).
-- Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac. Falta o teste de colisão de nomes em paralelo (espera).
+- Primeira fatia na homologação (PRs 8 e 10, 07/12): Bancada com imagem e o ícone Usinado, com a revisão dos originais corrigida e 58 testes passando no Mac.
 - Ambientes na homologação (07/12): trilho com Bancada, Comprimir e Converter, receitas favoritas, janela pequena (⌥⌘2 e ⌥⌘3) e menu do Dock. Pendrive, Entrega e Compactar entram no trilho quando ganharem motor (Gui, 07/12). Conferidos no Mac pelo Gui em 07/12, arrastos e menu do Dock incluídos.
 - Ferramentas embutidas: ffmpeg LGPL para vídeo e os otimizadores sem perda de imagem.
 - Depois, o resto das frentes 1 a 4 do brief de funções e, peça por peça, o que vem do oficinateste (receitas em src/data/recipes.ts).
