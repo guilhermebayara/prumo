@@ -103,12 +103,19 @@ public enum Recuperacao {
             try FileManager.default.removeItem(at: r.temporario)
             return r.origem
         }
-        // Uma cópia exclusiva pode ter terminado os bytes antes de remover o temporário.
+        // Registros gravados antes da marca: a cópia exclusiva pode ter terminado os bytes antes
+        // de remover o temporário.
         if r.confere(r.destino) {
             try FileManager.default.removeItem(at: r.temporario)
             return r.destino
         }
         guard ausente(r.origem) else { throw ErroDoPrumo.originalMudou }
+        // Em volumes sem RENAME_EXCL, a queda pode ter deixado só a marca desta publicação no
+        // nome final. Ela é trocada pelo temporário conferido; outro conteúdo fica como está.
+        if Disco.temMarca(r.destino, de: r.temporario) {
+            try Disco.trocarMarca(r.temporario, r.destino)
+            return r.destino
+        }
         try Disco.real.mover(r.temporario, r.destino)
         return r.destino
     }

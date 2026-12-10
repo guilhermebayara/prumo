@@ -1,6 +1,7 @@
 // O cuidado com os originais, testado em pastas temporárias de verdade (só no Mac: usa o ImageIO e
 // a Lixeira). Roda com `swift test --scratch-path build/pacote`.
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 @testable import Motor
@@ -757,6 +758,76 @@ struct MotorDeLoteTestes {
         }
         #expect(try conteudo(alvo) == antes)
         #expect(b.nomes(em: pasta).isEmpty)
+    }
+
+    @Test("A publicação com marca toma o nome final e não cobre quem chegou antes")
+    func publicacaoComMarca() throws {
+        let b = try Bancada()
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let primeiro = b.pasta.appendingPathComponent(".prumo-um.jpg")
+        let segundo = b.pasta.appendingPathComponent(".prumo-dois.jpg")
+        try Data("primeira saída".utf8).write(to: primeiro)
+        try Data("segunda saída".utf8).write(to: segundo)
+
+        try Disco.publicarComMarca(primeiro, para: destino)
+        #expect(try conteudo(destino) == Data("primeira saída".utf8))
+        #expect(Recuperacao.ausente(primeiro))
+
+        #expect(throws: CocoaError.self) { try Disco.publicarComMarca(segundo, para: destino) }
+        #expect(try conteudo(destino) == Data("primeira saída".utf8))
+        #expect(try conteudo(segundo) == Data("segunda saída".utf8))
+    }
+
+    /// O que a queda deixou no nome final enquanto o original estava na Lixeira.
+    enum RestoNoDestino: String, CaseIterable { case marca, marcaAlheia, parcial }
+
+    @Test("Reabertura depois de uma queda entre a marca e a troca", arguments: RestoNoDestino.allCases)
+    func quedaDuranteMarca(resto: RestoNoDestino) throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let (base, lixeira) = try discoDeTeste(b)
+        let antes = try conteudo(origem)
+        let ficha = try Imagem.ficha(de: origem)
+        let dados = try Imagem.codificar(origem, ficha: ficha, ajustes: pequeno, gravaveis: Imagem.gravaveis)
+        let temporario = b.pasta.appendingPathComponent(
+            NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: "jpg"))
+        try dados.write(to: temporario, options: .withoutOverwriting)
+
+        // O mesmo registro que a gravação deixa antes de mandar o original para a Lixeira.
+        var registro = RegistroDaLixeira(origem: origem, versao: try #require(ficha.versao),
+                                         temporario: temporario, destino: destino,
+                                         assinatura: Data(SHA256.hash(data: dados)))
+        do {
+            // O diário solta o bloqueio ao sair deste trecho, como um processo que caiu.
+            let diario = try Recuperacao.Diario(em: base.pastaDoDiario)
+            try diario.salvar(registro)
+            registro.lixeira = try base.paraLixeira(origem)
+            try diario.salvar(registro)
+        }
+
+        let ocupante: Data
+        switch resto {
+        case .marca: ocupante = Data("prumo-reserva \(temporario.lastPathComponent)\n".utf8)
+        case .marcaAlheia: ocupante = Data("prumo-reserva .prumo-outro.jpg\n".utf8)
+        case .parcial: ocupante = dados.prefix(dados.count / 2)
+        }
+        try ocupante.write(to: destino, options: .withoutOverwriting)
+
+        let avisos = Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues)
+        #expect(avisos.count == 1)
+        #expect(try conteudo(lixeira.appendingPathComponent("foto.png")) == antes)
+        if resto == .marca {
+            #expect(avisos.first?.contains("preservado") == true)
+            #expect(try conteudo(destino) == dados)
+            #expect(temporarios(b.pasta).isEmpty)
+            #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
+        } else {
+            // Sem a marca desta publicação, nada no destino é dela: tudo fica para o Gui decidir.
+            #expect(avisos.first?.contains("pendente") == true)
+            #expect(try conteudo(destino) == ocupante)
+            #expect(try conteudo(temporario) == dados)
+        }
     }
 
     @Test("Reabertura depois da remoção e antes do retorno da Lixeira", arguments: [true, false])

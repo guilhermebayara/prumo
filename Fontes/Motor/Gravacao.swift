@@ -293,7 +293,7 @@ struct Disco: Sendable {
         mover: { de, para in
             guard renamex_np(de.path, para.path, UInt32(RENAME_EXCL)) == 0 else {
                 if errno == ENOTSUP {
-                    try copiarComExclusividade(de, para: para)
+                    try publicarComMarca(de, para: para)
                     return
                 }
                 if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
@@ -310,37 +310,58 @@ struct Disco: Sendable {
         }
     )
 
-    /// Volumes como exFAT recusam RENAME_EXCL. O descritor criado com O_EXCL pertence a
-    /// esta publicação. Os bytes são copiados por ele e a origem só sai após a conferência.
-    private static func copiarComExclusividade(_ de: URL, para destino: URL) throws {
-        let entrada = open(de.path, O_RDONLY | O_NOFOLLOW)
-        guard entrada >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(entrada) }
-        let saida = open(destino.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard saida >= 0 else {
+    /// Volumes como exFAT recusam RENAME_EXCL. O nome final é tomado com O_EXCL por uma marca
+    /// pequena que leva o nome do temporário; depois rename troca a marca pelo arquivo inteiro.
+    /// Assim o nome final nunca mostra bytes parciais: guarda a marca desta publicação ou a saída
+    /// completa. Se o processo cair entre os dois passos, a recuperação reconhece a marca.
+    static func publicarComMarca(_ de: URL, para destino: URL) throws {
+        let conteudo = marca(de)
+        let fd = open(destino.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else {
             if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        defer { close(saida) }
-
-        func mesmoArquivo(_ fd: Int32, _ url: URL) -> Bool {
+        let gravou = conteudo.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == conteudo.count
+            && fsync(fd) == 0
+        guard gravou else {
+            // O descritor ainda aponta para o que esta chamada criou; só isso sai do caminho.
             var aberto = stat(), atual = stat()
-            return fstat(fd, &aberto) == 0 && lstat(url.path, &atual) == 0
-                && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino
+            if fstat(fd, &aberto) == 0, lstat(destino.path, &atual) == 0,
+               aberto.st_dev == atual.st_dev, aberto.st_ino == atual.st_ino {
+                unlink(destino.path)
+            }
+            close(fd)
+            throw CocoaError(.fileWriteUnknown)
         }
+        close(fd)
         do {
-            guard fcopyfile(entrada, saida, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            guard mesmoArquivo(entrada, de), mesmoArquivo(saida, destino),
-                  FileManager.default.contentsEqual(atPath: de.path, andPath: destino.path) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
+            try trocarMarca(de, destino)
         } catch {
-            if mesmoArquivo(saida, destino) { try? FileManager.default.removeItem(at: destino) }
+            // A marca não pode ficar como se fosse uma saída. Se a troca chegou a acontecer,
+            // a marca já não está lá e o arquivo publicado fica.
+            if temMarca(destino, de: de) { unlink(destino.path) }
             throw error
         }
-        // Se a remoção for ambígua, mantenha a cópia já conferida.
-        try FileManager.default.removeItem(at: de)
+    }
+
+    /// Troca a marca desta publicação pelo arquivo. Qualquer outro conteúdo no destino fica.
+    static func trocarMarca(_ de: URL, _ destino: URL) throws {
+        guard temMarca(destino, de: de) else { throw CocoaError(.fileWriteFileExists) }
+        guard rename(de.path, destino.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    static func temMarca(_ destino: URL, de: URL) -> Bool {
+        let esperada = marca(de)
+        var info = stat()
+        guard lstat(destino.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size == off_t(esperada.count),
+              let lido = try? Data(contentsOf: destino, options: .uncached) else { return false }
+        return lido == esperada
+    }
+
+    private static func marca(_ de: URL) -> Data {
+        Data("prumo-reserva \(de.lastPathComponent)\n".utf8)
     }
 }
