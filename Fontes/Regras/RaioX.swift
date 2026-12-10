@@ -241,7 +241,7 @@ public enum TextosDoRaioX {
         case .depois(.compactado): idioma.texto("compactado, numa próxima versão", "archive, in a later version")
         case .depois: idioma.texto("tipo que o Prumo não trata", "a kind Prumo doesn't handle")
         case .semSuporte(let formato): idioma.texto("este Mac não grava \(formato.nome)", "this Mac can't write \(formato.nome)")
-        case .ilegivel: idioma.texto("não abre como imagem", "doesn't open as an image")
+        case .ilegivel: idioma.texto("não abre", "doesn't open")
         default: nil
         }
     }

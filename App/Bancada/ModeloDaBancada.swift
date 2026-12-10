@@ -270,8 +270,16 @@ final class Lote: Identifiable {
             for await evento in execucao.eventos {
                 self?.aplicar(evento)
             }
+            self?.largarPastaVazia()
             self?.etapa = .entrega
         }
+    }
+
+    /// Parar antes do primeiro pronto deixaria a pasta nova vazia ao lado do lote. rmdir só tira
+    /// pasta vazia, então nada que tenha chegado lá é apagado.
+    private func largarPastaVazia() {
+        guard prontos.isEmpty, let pasta = pastaNova else { return }
+        if rmdir(pasta.path) == 0 { pastaNova = nil }
     }
 
     /// Para a fila: os arquivos que ainda não começaram saem dela sem mudança. Os que estão em
