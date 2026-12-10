@@ -103,11 +103,27 @@ struct VideoTestes {
         let filtros = try? #require(a.firstIndex(of: "-vf").map { a[$0 + 1] })
         #expect(filtros?.contains("scale_vt") == true)
         #expect(a.contains("h264_videotoolbox"))
+        // Quadro de hardware no codificador: nada que force conversão em software.
+        #expect(!a.contains("-pix_fmt"))
+        #expect(!a.contains("-color_trc"))
+        #expect(filtros?.contains("hwdownload") == false)
         #expect(a.contains("48000"))
         #expect(a.contains("cfr"))
         #expect(a.contains("30000/1001"))
         #expect(a[a.count - 2] == "-n")
         #expect(!a.contains("-y"))
+    }
+
+    @Test("HDR para MPEG-4 desce o quadro e corrige a marca de cor")
+    func hdrParaMPEG4() {
+        let ficha = video("hevc", bits: 10, hdr: true)
+        let a = ComandoDeVideo.argumentos(entrada: "/a.mov", saida: "/b.mp4", ficha: ficha, ajustes: mpeg4,
+                                          motivos: RaioX.avaliar(ficha, mpeg4, extensao: "mov").motivos)
+        let filtros = a.firstIndex(of: "-vf").map { a[$0 + 1] } ?? ""
+        #expect(filtros.contains("scale_vt"))
+        #expect(filtros.contains("hwdownload"))
+        #expect(filtros.contains("setparams=range=tv:color_primaries=bt709"))
+        #expect(filtros.hasSuffix("format=yuv420p"))
     }
 
     @Test("MPEG-4 usa o codificador do ffmpeg, e áudio já certo é copiado")

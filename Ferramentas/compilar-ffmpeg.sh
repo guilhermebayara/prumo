@@ -19,7 +19,8 @@ destino="$raiz/Ferramentas/bin"
 obra="$raiz/build/ffmpeg"
 pacote="ffmpeg-$VERSAO.tar.xz"
 
-if [[ -x "$destino/ffmpeg" && -x "$destino/ffprobe" ]] && grep -qx "$VERSAO" "$destino/VERSAO" 2>/dev/null; then
+if [[ -x "$destino/ffmpeg" && -x "$destino/ffprobe" ]] && grep -qx "$VERSAO" "$destino/VERSAO" 2>/dev/null \
+   && ! grep -q "$HOME" "$destino/LICENCA-FFMPEG.txt" 2>/dev/null; then
   echo "ffmpeg $VERSAO já está em Ferramentas/bin."
   exit 0
 fi
@@ -44,10 +45,12 @@ rm -rf "ffmpeg-$VERSAO"
 tar -xf "$pacote"
 cd "ffmpeg-$VERSAO"
 
+# --prefix neutro: o caminho fica gravado no binário (-buildconf) e na licença que vai no app, e
+# o caminho da pasta do repositório levaria o nome de usuário do Mac. O make install não é usado.
 # --disable-autodetect: só entra o que está pedido aqui, nada que por acaso esteja instalado no Mac
 # (Homebrew, por exemplo), para o binário ser o mesmo em qualquer máquina.
 ./configure \
-  --prefix="$obra/instalado" \
+  --prefix=/opt/prumo-ffmpeg \
   --arch=arm64 \
   --cc=clang \
   --extra-cflags="-mmacosx-version-min=27.0" \

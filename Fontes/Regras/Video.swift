@@ -221,20 +221,29 @@ public enum ComandoDeVideo {
         }
 
         // HDR ou 10 bits: a conversão de cor para SDR bt709 sai pelo VideoToolbox (scale_vt), que
-        // faz o mapeamento de tom sem precisar do zimg.
+        // faz o mapeamento de tom sem precisar do zimg. A decodificação fica em software para a
+        // rotação ser aplicada antes (o ffmpeg gira sozinho, mas só quadro em software), e o quadro
+        // sobe para o VideoToolbox depois. Com quadro de hardware na saída, nada de -pix_fmt nem
+        // -color_*: o ffmpeg tentaria converter em software e falharia. O scale_vt já marca a cor.
         let converteCor = ficha.hdr || ficha.bits > 8
         if converteCor {
             a += ["-init_hw_device", "videotoolbox=vt", "-filter_hw_device", "vt"]
         }
         a += ["-i", entrada, "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "0", "-sn", "-dn"]
 
+        let bt709 = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
         var filtros: [String] = []
         if converteCor {
             filtros += ["format=p010le", "hwupload",
-                        "scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709",
-                        "hwdownload", "format=nv12"]
+                        "scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709"]
+            if ajustes.codec == .mpeg4 {
+                // O MPEG-4 do ffmpeg só lê quadro em software. Depois do hwdownload o quadro ainda
+                // vem marcado como bt2020, com os pixels já em bt709: o setparams corrige a marca.
+                filtros += ["hwdownload", "format=p010le", bt709, "format=yuv420p"]
+            }
+        } else {
+            filtros += ["format=yuv420p"]
         }
-        filtros.append("format=yuv420p")
         a += ["-vf", filtros.joined(separator: ",")]
         a += ["-fps_mode", "cfr", "-r", quadrosConstantes(ficha.quadrosPorSegundo)]
 
@@ -244,7 +253,9 @@ public enum ComandoDeVideo {
         case .mpeg4:
             a += ["-c:v", "mpeg4", "-q:v", "\(qDoMPEG4(ajustes.qualidade))", "-tag:v", "mp4v"]
         }
-        a += ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+        if !converteCor {
+            a += ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+        }
 
         if let audio = ficha.audio {
             if audio == "aac" && ficha.taxaDeAudio == 48000 {

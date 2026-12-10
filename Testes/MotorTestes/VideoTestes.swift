@@ -47,13 +47,25 @@ private final class Mesa {
                  "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=\(tipo == .iphone ? 44100 : 48000):duration=\(segundos)"]
         switch tipo {
         case .iphone:
-            a += ["-c:v", "hevc_videotoolbox", "-pix_fmt", "p010le", "-tag:v", "hvc1",
+            // A marca de cor vai nos quadros (setparams); só nas opções de saída ela some.
+            a += ["-vf", "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc,format=p010le",
+                  "-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-b:v", "8M", "-tag:v", "hvc1",
                   "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
         case .h264:
             a += ["-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p"]
         }
         a += ["-c:a", "aac", "-shortest", url.path]
         let r = try Processo.rodar(ffmpeg, a)
+        #expect(r.status == 0, "\(r.erros)")
+        return url
+    }
+
+    /// O mesmo clipe, girado só no metadado (como o iPhone de pé), sem recodificar.
+    func girado(_ origem: URL, graus: Int, nome: String) throws -> URL {
+        let url = pasta.appendingPathComponent(nome)
+        let ffmpeg = try #require(Ferramentas.ffmpeg)
+        let r = try Processo.rodar(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-display_rotation:v:0", "\(graus)",
+                                            "-i", origem.path, "-c", "copy", url.path])
         #expect(r.status == 0, "\(r.erros)")
         return url
     }
@@ -103,6 +115,22 @@ struct VideoTestes {
         #expect(saida.taxaDeAudio == 48000)
         #expect(fracoes.last == 1)
         #expect(m.temporarios(pasta).isEmpty)
+    }
+
+    @Test("HDR de pé só no metadado sai de pé de verdade, nos dois codecs", arguments: [CodecDeVideo.h264, .mpeg4])
+    func hdrGirado(codec: CodecDeVideo) throws {
+        let m = try Mesa()
+        let deitado = try m.clipe("base.mov", .iphone)
+        let url = try m.girado(deitado, graus: 90, nome: "IMG_0003.MOV")
+        let ficha = try Video.ficha(de: url)
+        #expect(ficha.rotacao != 0)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let ajustes = codec == .h264 ? telao : mpeg4
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: ajustes, originais: .pastaNova, pastaNova: pasta)
+        let saida = try Video.ficha(de: gravado.saida)
+        #expect(saida.rotacao == 0)
+        #expect(saida.largura == 360 && saida.altura == 640)
+        #expect(!saida.hdr && saida.bits == 8)
     }
 
     @Test("H.264 em MOV só troca o recipiente, com os fluxos copiados")
