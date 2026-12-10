@@ -142,6 +142,7 @@ public enum Recuperacao {
 
         let resto = dados.dropFirst(tamanho)
         let escritos = resto.withUnsafeBytes { pwrite(fd, $0.baseAddress, $0.count, off_t(tamanho)) }
+        Disco.mostrar(fd)
         guard escritos == resto.count, fsync(fd) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }

@@ -337,9 +337,13 @@ struct Disco: Sendable {
         defer { close(saida) }
 
         do {
-            guard fcopyfile(entrada, saida, nil, copyfile_flags_t(COPYFILE_ALL)) == 0, fsync(saida) == 0 else {
+            guard fcopyfile(entrada, saida, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
+            // No exFAT, o temporário nasce oculto porque o nome começa com ponto, e COPYFILE_ALL
+            // leva essa marca junto. A saída tem de aparecer no Finder.
+            mostrar(saida)
+            guard fsync(saida) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             guard mesmoArquivo(entrada, de), mesmoArquivo(saida, destino),
                   FileManager.default.contentsEqual(atPath: de.path, andPath: destino.path) else {
                 throw CocoaError(.fileWriteUnknown)
@@ -352,6 +356,13 @@ struct Disco: Sendable {
         }
         // A saída já está inteira e conferida. Se o temporário não sair, ele só sobra escondido.
         unlink(de.path)
+    }
+
+    /// Tira a marca de oculto que um nome com ponto deixa nos volumes FAT e exFAT.
+    static func mostrar(_ fd: Int32) {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_flags & UInt32(UF_HIDDEN) != 0 else { return }
+        fchflags(fd, info.st_flags & ~UInt32(UF_HIDDEN))
     }
 
     static func mesmoArquivo(_ fd: Int32, _ url: URL) -> Bool {

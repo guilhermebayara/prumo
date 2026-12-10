@@ -771,6 +771,7 @@ struct MotorDeLoteTestes {
 
         try Disco.copiarComExclusividade(primeiro, para: destino)
         #expect(try conteudo(destino) == Data("primeira saída".utf8))
+        #expect(try destino.resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
         #expect(Recuperacao.ausente(primeiro))
 
         #expect(throws: CocoaError.self) { try Disco.copiarComExclusividade(segundo, para: destino) }
@@ -963,7 +964,13 @@ struct MotorDeLoteTestes {
         for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta).eventos {
             if case let .terminou(id, resultado) = evento {
                 fins[id, default: 0] += 1
-                if case .failure = resultado { falhas.insert(id) }
+                if case .failure(let erro) = resultado {
+                    falhas.insert(id)
+                    if id != tarefas[36].id {
+                        let nome = tarefas.first { $0.id == id }?.origem.lastPathComponent ?? id.uuidString
+                        Issue.record("Falha inesperada em \(nome): \(erro).")
+                    }
+                }
             }
         }
         #expect(fins == Dictionary(uniqueKeysWithValues: tarefas.map { ($0.id, 1) }))
