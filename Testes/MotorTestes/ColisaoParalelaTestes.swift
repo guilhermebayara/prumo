@@ -126,9 +126,11 @@ private final class Bancada {
     private var naLixeira: [URL] = []
 
     init() throws {
-        pasta = FileManager.default.temporaryDirectory
+        // Como em GravacaoTestes: PRUMO_VOLUME_DE_TESTE leva a disputa para um pendrive simulado.
+        let base = ProcessInfo.processInfo.environment["PRUMO_VOLUME_DE_TESTE"].map { URL(fileURLWithPath: $0) }
+        pasta = (base ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("prumo-colisao-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
     }
 
     deinit {
