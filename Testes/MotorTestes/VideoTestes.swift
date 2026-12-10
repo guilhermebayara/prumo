@@ -3,6 +3,7 @@
 import Foundation
 @testable import Motor
 import Regras
+import Synchronization
 import Testing
 
 /// Pasta temporária própria de cada teste, com a Lixeira de mentira dentro dela.
@@ -365,17 +366,24 @@ struct VideoTestes {
     @Test("Pasta renomeada durante a conversão não guarda o parcial")
     func pastaRenomeada() async throws {
         let m = try Mesa()
-        let url = try m.clipe("longo.MOV", .iphone, segundos: 40)
+        let url = try m.clipe("longo.MOV", .iphone, segundos: 120)
         let ficha = try Video.ficha(de: url)
         let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
+        // A pasta muda de nome no primeiro aviso de progresso, quando o parcial já existe; o Parar
+        // vem logo depois, com a conversão ainda no meio.
+        let renomeou = Atomic(false)
         let tarefa = Task.detached {
             Result { () throws(ErroDoPrumo) -> Gravado in
-                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova, pastaNova: pasta)
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova,
+                                            pastaNova: pasta) { _ in
+                    guard !renomeou.load(ordering: .acquiring) else { return }
+                    try? FileManager.default.moveItem(at: pasta, to: renomeada)
+                    renomeou.store(true, ordering: .releasing)
+                }
             }
         }
-        try await Task.sleep(for: .milliseconds(800))
-        let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
-        try FileManager.default.moveItem(at: pasta, to: renomeada)
+        while !renomeou.load(ordering: .acquiring) { try await Task.sleep(for: .milliseconds(10)) }
         tarefa.cancel()
         let resultado = await tarefa.value
         #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
