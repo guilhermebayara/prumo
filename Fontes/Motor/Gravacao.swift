@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import Regras
+import Synchronization
 
 // Gravação da saída e o cuidado com os originais. Este é o ponto de erro caro do Prumo: tudo aqui
 // passa pela revisão de outra família (docs/revisoes/originais.md).
@@ -116,7 +117,9 @@ public enum Gravacao {
         switch originais {
         case .pastaNova:
             do {
-                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover)
+                let assinatura = Data(SHA256.hash(data: dados))
+                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover,
+                                                   conferir: { Recuperacao.assinatura($0) == assinatura })
                 return Gravado(saida: saida, bytes: bytes, original: .intacto)
             } catch {
                 descartar()
@@ -149,7 +152,7 @@ public enum Gravacao {
 
         case .lixeira, .sobrescrever:
             let destino: URL
-            let reservaDeSaida: Reservas.Caminho?
+            let reservaDeSaida: Reservas.Reserva?
             do {
                 if nomeDesejado == origem.lastPathComponent {
                     (destino, reservaDeSaida) = (origem, nil)
@@ -194,6 +197,12 @@ public enum Gravacao {
                 diario.concluir()
                 return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
             } catch {
+                // Um volume de rede pode responder com erro depois de concluir a troca. Se o
+                // temporário saiu e o destino tem exatamente os bytes conferidos, a saída existe.
+                if Recuperacao.ausente(temporario), registro.confere(destino) {
+                    diario.concluir()
+                    return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
+                }
                 // Se a devolução falhar, o registro e o JPEG conferido ficam para a reabertura.
                 guard let guardado = registro.lixeira else { throw .trocaIncerta(origem.path, temporario.path) }
                 do { try disco.mover(guardado, origem) }
@@ -224,15 +233,17 @@ public enum Gravacao {
         guard VersaoDoArquivo(origem) == ficha.versao else { throw .originalMudou }
         var copiada = try Imagem.ficha(de: temp)
         copiada.versao = ficha.versao
-        guard copiada == ficha else { throw .conferenciaFalhou }
+        guard copiada == ficha, let assinatura = Recuperacao.assinatura(temp) else { throw .conferenciaFalhou }
         do {
-            let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent)
+            let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent,
+                                               conferir: { Recuperacao.assinatura($0) == assinatura })
             return Gravado(saida: saida, bytes: ficha.bytes, original: .intacto)
         } catch { throw .naoGravou }
     }
 
     static func moverParaNomeLivre(_ arquivo: URL, pasta: URL, nome: String,
-                                   mover: (URL, URL) throws -> Void = Disco.real.mover) throws -> URL {
+                                   mover: (URL, URL) throws -> Void = Disco.real.mover,
+                                   conferir: ((URL) -> Bool)? = nil) throws -> URL {
         var ocupados: Set<String> = []
         for _ in 0..<50 {
             let (destino, reserva) = try Reservas.destino(em: pasta, nome: nome, ocupados: ocupados)
@@ -242,6 +253,10 @@ public enum Gravacao {
                 return destino
             } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
                 ocupados.insert(destino.lastPathComponent)
+            } catch {
+                // Erro depois da troca concluída (volume de rede): o arquivo já está no destino.
+                if let conferir, Recuperacao.ausente(arquivo), conferir(destino) { return destino }
+                throw error
             }
         }
         throw CocoaError(.fileWriteFileExists)
@@ -285,15 +300,11 @@ struct Disco: Sendable {
 
     static let real = Disco(
         escrever: { dados, url in try dados.write(to: url, options: .withoutOverwriting) },
-        paraLixeira: { url in
-            var resultado: NSURL?
-            try FileManager.default.trashItem(at: url, resultingItemURL: &resultado)
-            return resultado as URL?
-        },
+        paraLixeira: { url in try paraLixeiraEmSerie(url) },
         mover: { de, para in
             guard renamex_np(de.path, para.path, UInt32(RENAME_EXCL)) == 0 else {
                 if errno == ENOTSUP {
-                    try publicarComMarca(de, para: para)
+                    try copiarComExclusividade(de, para: para)
                     return
                 }
                 if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
@@ -310,58 +321,67 @@ struct Disco: Sendable {
         }
     )
 
-    /// Volumes como exFAT recusam RENAME_EXCL. O nome final é tomado com O_EXCL por uma marca
-    /// pequena que leva o nome do temporário; depois rename troca a marca pelo arquivo inteiro.
-    /// Assim o nome final nunca mostra bytes parciais: guarda a marca desta publicação ou a saída
-    /// completa. Se o processo cair entre os dois passos, a recuperação reconhece a marca.
-    static func publicarComMarca(_ de: URL, para destino: URL) throws {
-        let conteudo = marca(de)
-        let fd = open(destino.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else {
+    /// Volumes como exFAT recusam RENAME_EXCL. O descritor criado com O_EXCL pertence a esta
+    /// publicação, e os bytes vão por ele: nada escrito aqui alcança um arquivo alheio, mesmo que
+    /// o nome mude de dono no meio. Uma queda deixa no nome final o começo dos bytes conferidos,
+    /// e a recuperação completa pelo mesmo caminho (Recuperacao.completar).
+    static func copiarComExclusividade(_ de: URL, para destino: URL) throws {
+        let entrada = open(de.path, O_RDONLY | O_NOFOLLOW)
+        guard entrada >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(entrada) }
+        let saida = open(destino.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard saida >= 0 else {
             if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        let gravou = conteudo.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == conteudo.count
-            && fsync(fd) == 0
-        guard gravou else {
-            // O descritor ainda aponta para o que esta chamada criou; só isso sai do caminho.
-            var aberto = stat(), atual = stat()
-            if fstat(fd, &aberto) == 0, lstat(destino.path, &atual) == 0,
-               aberto.st_dev == atual.st_dev, aberto.st_ino == atual.st_ino {
-                unlink(destino.path)
-            }
-            close(fd)
-            throw CocoaError(.fileWriteUnknown)
-        }
-        close(fd)
+        defer { close(saida) }
+
         do {
-            try trocarMarca(de, destino)
+            guard fcopyfile(entrada, saida, nil, copyfile_flags_t(COPYFILE_ALL)) == 0, fsync(saida) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            guard mesmoArquivo(entrada, de), mesmoArquivo(saida, destino),
+                  FileManager.default.contentsEqual(atPath: de.path, andPath: destino.path) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
         } catch {
-            // A marca não pode ficar como se fosse uma saída. Se a troca chegou a acontecer,
-            // a marca já não está lá e o arquivo publicado fica.
-            if temMarca(destino, de: de) { unlink(destino.path) }
+            // A remoção é por caminho, logo depois de conferir que o nome ainda é deste descritor.
+            // Sobra uma janela curta entre as duas chamadas; o macOS não remove por descritor.
+            if mesmoArquivo(saida, destino) { unlink(destino.path) }
             throw error
         }
+        // A saída já está inteira e conferida. Se o temporário não sair, ele só sobra escondido.
+        unlink(de.path)
     }
 
-    /// Troca a marca desta publicação pelo arquivo. Qualquer outro conteúdo no destino fica.
-    static func trocarMarca(_ de: URL, _ destino: URL) throws {
-        guard temMarca(destino, de: de) else { throw CocoaError(.fileWriteFileExists) }
-        guard rename(de.path, destino.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    static func mesmoArquivo(_ fd: Int32, _ url: URL) -> Bool {
+        var aberto = stat(), atual = stat()
+        return fstat(fd, &aberto) == 0 && lstat(url.path, &atual) == 0
+            && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino
+    }
+
+    /// Lixeira em série, com nova tentativa enquanto o arquivo continua no lugar. Num exFAT
+    /// recém-montado, duas idas simultâneas falharam uma vez em 20 rodadas (revisão do PR 23).
+    private static let filaDaLixeira = Mutex(())
+
+    static func paraLixeiraEmSerie(_ url: URL,
+                                   mandar: (URL) throws -> URL? = Disco.mandarParaLixeira) throws -> URL? {
+        try filaDaLixeira.withLock { _ throws -> URL? in
+            var tentativa = 1
+            while true {
+                do { return try mandar(url) } catch {
+                    // Só tenta de novo se nada saiu do lugar.
+                    guard tentativa < 3, !Recuperacao.ausente(url) else { throw error }
+                    tentativa += 1
+                    usleep(100_000)
+                }
+            }
         }
     }
 
-    static func temMarca(_ destino: URL, de: URL) -> Bool {
-        let esperada = marca(de)
-        var info = stat()
-        guard lstat(destino.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_size == off_t(esperada.count),
-              let lido = try? Data(contentsOf: destino, options: .uncached) else { return false }
-        return lido == esperada
-    }
-
-    private static func marca(_ de: URL) -> Data {
-        Data("prumo-reserva \(de.lastPathComponent)\n".utf8)
+    static func mandarParaLixeira(_ url: URL) throws -> URL? {
+        var resultado: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &resultado)
+        return resultado as URL?
     }
 }

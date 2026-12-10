@@ -760,8 +760,8 @@ struct MotorDeLoteTestes {
         #expect(b.nomes(em: pasta).isEmpty)
     }
 
-    @Test("A publicação com marca toma o nome final e não cobre quem chegou antes")
-    func publicacaoComMarca() throws {
+    @Test("A cópia exclusiva toma o nome final e não cobre quem chegou antes")
+    func copiaExclusiva() throws {
         let b = try Bancada()
         let destino = b.pasta.appendingPathComponent("foto.jpg")
         let primeiro = b.pasta.appendingPathComponent(".prumo-um.jpg")
@@ -769,22 +769,102 @@ struct MotorDeLoteTestes {
         try Data("primeira saída".utf8).write(to: primeiro)
         try Data("segunda saída".utf8).write(to: segundo)
 
-        try Disco.publicarComMarca(primeiro, para: destino)
+        try Disco.copiarComExclusividade(primeiro, para: destino)
         #expect(try conteudo(destino) == Data("primeira saída".utf8))
         #expect(Recuperacao.ausente(primeiro))
 
-        #expect(throws: CocoaError.self) { try Disco.publicarComMarca(segundo, para: destino) }
+        #expect(throws: CocoaError.self) { try Disco.copiarComExclusividade(segundo, para: destino) }
         #expect(try conteudo(destino) == Data("primeira saída".utf8))
         #expect(try conteudo(segundo) == Data("segunda saída".utf8))
     }
 
-    /// O que a queda deixou no nome final enquanto o original estava na Lixeira.
-    enum RestoNoDestino: String, CaseIterable { case marca, marcaAlheia, parcial }
+    @Test("Duas grafias do mesmo arquivo não ganham duas reservas de escrita")
+    func reservaDeEscritaRespeitaACaixaDoVolume() throws {
+        // Caso da revisão do Codex no PR 23, item 1.
+        let b = try Bancada()
+        let url = try b.imagem("Σ.jpg")
+        let variante = b.pasta.appendingPathComponent("ς.jpg")
+        let ficha = try Imagem.ficha(de: url)
+        #expect(NomesDeSaida.livre("ς.jpg", existentes: ["Σ.jpg"]) == "ς 2.jpg")
+        guard let versao = VersaoDoArquivo(variante), versao == ficha.versao else { return }
+        let primeira = try Reservas.usar(url, ficha: ficha, escrita: true)
+        defer { Reservas.liberar(primeira) }
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            let segunda = try Reservas.usar(variante, ficha: ficha, escrita: true)
+            Reservas.liberar(segunda)
+        }
+        // Um link físico é outro nome para o mesmo arquivo: a identidade também segura.
+        let link = b.pasta.appendingPathComponent("outro.jpg")
+        guard (try? FileManager.default.linkItem(at: url, to: link)) != nil else { return } // exFAT não tem.
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            let terceira = try Reservas.usar(link, versao: try #require(VersaoDoArquivo(link)), escrita: true)
+            Reservas.liberar(terceira)
+        }
+    }
 
-    @Test("Reabertura depois de uma queda entre a marca e a troca", arguments: RestoNoDestino.allCases)
-    func quedaDuranteMarca(resto: RestoNoDestino) throws {
+    @Test("Erro devolvido depois de a troca acontecer não desfaz uma saída publicada", arguments: [Originais.lixeira, .pastaNova])
+    func erroDepoisDaPublicacao(modo: Originais) throws {
+        // Caso da revisão do Codex no PR 23, item 3: resposta ambígua de um volume de rede.
         let b = try Bancada()
         let origem = try b.imagem("foto.png", tipo: .png)
+        let original = try conteudo(origem)
+        let (base, lixeira) = try discoDeTeste(b)
+        let pasta = try modo == .pastaNova ? Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues) : b.pasta
+        let destino = pasta.appendingPathComponent("foto.jpg")
+        var disco = base
+        disco.mover = { de, para in
+            try Disco.real.mover(de, para)
+            if para == destino { throw POSIXError(.ETIMEDOUT) }
+        }
+        let gravado = try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno,
+                                             originais: modo, pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
+        #expect(gravado.saida == destino)
+        #expect(try Imagem.ficha(de: destino).maiorLado == 200)
+        #expect(temporarios(pasta).isEmpty)
+        if modo == .lixeira {
+            #expect(try conteudo(lixeira.appendingPathComponent("foto.png")) == original)
+            #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
+        } else {
+            #expect(try conteudo(origem) == original)
+        }
+    }
+
+    @Test("A Lixeira tenta de novo só enquanto o arquivo continua no lugar")
+    func lixeiraEmSerie() throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let fora = b.pasta.appendingPathComponent("fora.jpg")
+        final class Contador { var n = 0 }
+        let tentativas = Contador()
+        let resultado = try Disco.paraLixeiraEmSerie(url) { url in
+            tentativas.n += 1
+            if tentativas.n == 1 { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: url, to: fora)
+            return fora
+        }
+        #expect(resultado == fora)
+        #expect(tentativas.n == 2)
+
+        let outro = try b.imagem("outro.jpg")
+        tentativas.n = 0
+        #expect(throws: CocoaError.self) {
+            _ = try Disco.paraLixeiraEmSerie(outro) { url in
+                tentativas.n += 1
+                try FileManager.default.removeItem(at: url) // Saiu do lugar e ainda assim deu erro.
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+        #expect(tentativas.n == 1)
+    }
+
+    /// O que a queda deixou no nome final enquanto o original estava na Lixeira.
+    enum RestoNoDestino: String, CaseIterable { case vazio, parcial, alheio, maior }
+
+    @Test("Reabertura depois de uma queda no meio da cópia exclusiva", arguments: RestoNoDestino.allCases, [false, true])
+    func quedaDuranteCopia(resto: RestoNoDestino, mesmoNome: Bool) throws {
+        // mesmoNome cobre o item 5 da revisão do Codex no PR 23: foto.jpg continua foto.jpg.
+        let b = try Bancada()
+        let origem = try mesmoNome ? b.imagem("foto.jpg") : b.imagem("foto.png", tipo: .png)
         let destino = b.pasta.appendingPathComponent("foto.jpg")
         let (base, lixeira) = try discoDeTeste(b)
         let antes = try conteudo(origem)
@@ -808,22 +888,23 @@ struct MotorDeLoteTestes {
 
         let ocupante: Data
         switch resto {
-        case .marca: ocupante = Data("prumo-reserva \(temporario.lastPathComponent)\n".utf8)
-        case .marcaAlheia: ocupante = Data("prumo-reserva .prumo-outro.jpg\n".utf8)
+        case .vazio: ocupante = Data()
         case .parcial: ocupante = dados.prefix(dados.count / 2)
+        case .alheio: ocupante = Data(repeating: 7, count: dados.count / 2)
+        case .maior: ocupante = dados + Data("sobra".utf8)
         }
         try ocupante.write(to: destino, options: .withoutOverwriting)
 
         let avisos = Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues)
         #expect(avisos.count == 1)
-        #expect(try conteudo(lixeira.appendingPathComponent("foto.png")) == antes)
-        if resto == .marca {
+        #expect(try conteudo(lixeira.appendingPathComponent(origem.lastPathComponent)) == antes)
+        if resto == .vazio || resto == .parcial {
             #expect(avisos.first?.contains("preservado") == true)
             #expect(try conteudo(destino) == dados)
             #expect(temporarios(b.pasta).isEmpty)
             #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
         } else {
-            // Sem a marca desta publicação, nada no destino é dela: tudo fica para o Gui decidir.
+            // Sem ser o começo dos bytes conferidos, nada no destino é desta publicação.
             #expect(avisos.first?.contains("pendente") == true)
             #expect(try conteudo(destino) == ocupante)
             #expect(try conteudo(temporario) == dados)

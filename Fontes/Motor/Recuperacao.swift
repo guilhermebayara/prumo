@@ -14,8 +14,7 @@ struct RegistroDaLixeira: Codable {
     var lixeira: URL?
 
     func confere(_ url: URL) -> Bool {
-        guard VersaoDoArquivo(url) != nil, let dados = try? Data(contentsOf: url, options: .uncached) else { return false }
-        return Data(SHA256.hash(data: dados)) == assinatura
+        Recuperacao.assinatura(url) == assinatura
     }
 }
 
@@ -103,21 +102,60 @@ public enum Recuperacao {
             try FileManager.default.removeItem(at: r.temporario)
             return r.origem
         }
-        // Registros gravados antes da marca: a cópia exclusiva pode ter terminado os bytes antes
-        // de remover o temporário.
+        // A cópia exclusiva pode ter terminado os bytes antes de remover o temporário.
         if r.confere(r.destino) {
             try FileManager.default.removeItem(at: r.temporario)
             return r.destino
         }
-        guard ausente(r.origem) else { throw ErroDoPrumo.originalMudou }
-        // Em volumes sem RENAME_EXCL, a queda pode ter deixado só a marca desta publicação no
-        // nome final. Ela é trocada pelo temporário conferido; outro conteúdo fica como está.
-        if Disco.temMarca(r.destino, de: r.temporario) {
-            try Disco.trocarMarca(r.temporario, r.destino)
+        // Queda no meio da cópia exclusiva: o nome final guarda o começo dos bytes conferidos. Vem
+        // antes da checagem da origem porque, quando a saída mantém o nome, origem e destino são a
+        // mesma entrada. Só depois de o original ter ido para a Lixeira a cópia pode ter começado.
+        if r.lixeira != nil, try completar(r.destino, com: r.temporario, assinatura: r.assinatura) {
+            try FileManager.default.removeItem(at: r.temporario)
             return r.destino
         }
+        guard ausente(r.origem) else { throw ErroDoPrumo.originalMudou }
         try Disco.real.mover(r.temporario, r.destino)
         return r.destino
+    }
+
+    /// SHA-256 de um arquivo regular, sem seguir link.
+    static func assinatura(_ url: URL) -> Data? {
+        guard VersaoDoArquivo(url) != nil, let dados = try? Data(contentsOf: url, options: .uncached) else { return nil }
+        return Data(SHA256.hash(data: dados))
+    }
+
+    /// Termina uma cópia exclusiva interrompida. Só age quando o destino é um arquivo regular
+    /// menor que o temporário e cujos bytes são exatamente o começo dele. Lê, escreve e confere
+    /// pelo mesmo descritor, então nada alcança outro arquivo que tome o nome no meio.
+    static func completar(_ destino: URL, com temporario: URL, assinatura: Data) throws -> Bool {
+        let dados = try Data(contentsOf: temporario, options: .uncached)
+        guard Data(SHA256.hash(data: dados)) == assinatura else { return false }
+        let fd = open(destino.path, O_RDWR | O_NOFOLLOW)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size < off_t(dados.count),
+              Disco.mesmoArquivo(fd, destino) else { return false }
+        let tamanho = Int(info.st_size)
+        guard ler(fd, tamanho) == dados.prefix(tamanho) else { return false }
+
+        let resto = dados.dropFirst(tamanho)
+        let escritos = resto.withUnsafeBytes { pwrite(fd, $0.baseAddress, $0.count, off_t(tamanho)) }
+        guard escritos == resto.count, fsync(fd) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard ler(fd, dados.count) == dados, Disco.mesmoArquivo(fd, destino) else {
+            throw ErroDoPrumo.conferenciaFalhou
+        }
+        return true
+    }
+
+    private static func ler(_ fd: Int32, _ tamanho: Int) -> Data? {
+        guard tamanho > 0 else { return Data() }
+        var lido = Data(count: tamanho)
+        let n = lido.withUnsafeMutableBytes { pread(fd, $0.baseAddress, tamanho, 0) }
+        return n == tamanho ? lido : nil
     }
 
     static func ausente(_ url: URL) -> Bool {
