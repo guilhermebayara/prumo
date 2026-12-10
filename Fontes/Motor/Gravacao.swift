@@ -156,9 +156,9 @@ public enum Gravacao {
 
         case .sobrescrever where NomesDeSaida.mesmoNome(nomeDesejado, origem.lastPathComponent):
             // Troca atômica no lugar: o original só some quando a saída já ocupa o nome.
+            let saida: URL
             do {
-                let saida = try disco.trocar(origem, temporario) ?? origem
-                return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
+                saida = try disco.trocar(origem, temporario) ?? origem
             } catch {
                 // A URL de trabalho pode agora conter o único original.
                 let deslocado = (error as NSError).userInfo["NSFileOriginalItemLocationKey"] as? URL
@@ -177,6 +177,19 @@ public enum Gravacao {
                 // Sem confirmação do volume, preserve as duas localizações para inspeção.
                 throw .trocaIncerta(origem.path, temporario.path)
             }
+            // Com permuta, o que saiu do nome está agora no caminho do temporário.
+            if let saiu = VersaoDoArquivo(temporario) {
+                guard saiu.mesmoArquivo(versao) else {
+                    // Outro app salvou neste caminho depois da conferência: o arquivo dele volta.
+                    guard renamex_np(temporario.path, origem.path, UInt32(RENAME_SWAP)) == 0 else {
+                        throw .trocaIncerta(origem.path, temporario.path)
+                    }
+                    descartar()
+                    throw .originalMudou
+                }
+                descartar()
+            }
+            return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
 
         case .lixeira, .sobrescrever:
             let destino: URL
@@ -216,6 +229,15 @@ public enum Gravacao {
             }
             do {
                 registro.lixeira = try disco.paraLixeira(origem)
+                // Se outro arquivo chegou ao caminho depois da conferência, foi ele que saiu: volta.
+                if let guardado = registro.lixeira, let saiu = VersaoDoArquivo(guardado), !saiu.mesmoArquivo(versao) {
+                    do { try disco.mover(guardado, origem) } catch { throw ErroDoPrumo.originalForaDoLugar(guardado.path) }
+                    descartar()
+                    diario.concluir()
+                    throw ErroDoPrumo.originalMudou
+                }
+            } catch let erro as ErroDoPrumo {
+                throw erro
             } catch {
                 if VersaoDoArquivo(origem) == versao {
                     descartar()
@@ -224,6 +246,7 @@ public enum Gravacao {
                 }
                 throw .trocaIncerta(origem.path, temporario.path)
             }
+            let doTemporario = VersaoDoArquivo(temporario)
             do {
                 try diario.salvar(registro)
                 try disco.mover(temporario, destino)
@@ -232,7 +255,11 @@ public enum Gravacao {
             } catch {
                 // Um volume de rede pode responder com erro depois de concluir a troca. Se o
                 // temporário saiu e o destino tem exatamente os bytes conferidos, a saída existe.
-                if Recuperacao.ausente(temporario), registro.confere(destino) {
+                // O mesmo inode do temporário garante que é o arquivo desta tarefa, e não uma
+                // cópia de bytes iguais feita por outro processo.
+                if Recuperacao.ausente(temporario), let doTemporario,
+                   VersaoDoArquivo(destino).map({ $0.volume == doTemporario.volume && $0.inode == doTemporario.inode }) == true,
+                   registro.confere(destino) {
                     diario.concluir()
                     return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
                 }
@@ -390,6 +417,7 @@ public enum Gravacao {
                                    mover: (URL, URL) throws -> Void = Disco.real.mover,
                                    conferir: ((URL) -> Bool)? = nil) throws -> URL {
         var ocupados: Set<String> = []
+        let antes = VersaoDoArquivo(arquivo)
         for _ in 0..<50 {
             let (destino, reserva) = try Reservas.destino(em: pasta, nome: nome, ocupados: ocupados)
             defer { Reservas.liberar(reserva) }
@@ -400,7 +428,9 @@ public enum Gravacao {
                 ocupados.insert(destino.lastPathComponent)
             } catch {
                 // Erro depois da troca concluída (volume de rede): o arquivo já está no destino.
-                if let conferir, Recuperacao.ausente(arquivo), conferir(destino) { return destino }
+                if let conferir, let antes, Recuperacao.ausente(arquivo),
+                   VersaoDoArquivo(destino).map({ $0.volume == antes.volume && $0.inode == antes.inode }) == true,
+                   conferir(destino) { return destino }
                 throw error
             }
         }
@@ -484,9 +514,12 @@ struct Disco: Sendable {
             guard copyfile(original.path, novo.path, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
-            // Última chance de um Parar antes do rename, que é o ponto sem volta.
+            // Última chance de um Parar antes da troca, que é o ponto sem volta.
             if Parada.pedida { throw CancellationError() }
-            guard rename(novo.path, original.path) == 0 else {
+            // A permuta deixa o que estava no nome no lugar do temporário, para o converter conferir
+            // que era o original lido antes de apagá-lo. Volumes sem permuta (exFAT) usam rename.
+            if renamex_np(novo.path, original.path, UInt32(RENAME_SWAP)) == 0 { return original }
+            guard errno == ENOTSUP || errno == EINVAL, rename(novo.path, original.path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             return original
@@ -537,6 +570,13 @@ struct Disco: Sendable {
         fchflags(fd, info.st_flags & ~UInt32(UF_HIDDEN))
     }
 
+    static func mostrar(_ url: URL) {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { return }
+        mostrar(fd)
+        close(fd)
+    }
+
     static func mesmoArquivo(_ fd: Int32, _ url: URL) -> Bool {
         var aberto = stat(), atual = stat()
         return fstat(fd, &aberto) == 0 && lstat(url.path, &atual) == 0
@@ -549,14 +589,16 @@ struct Disco: Sendable {
 
     static func paraLixeiraEmSerie(_ url: URL,
                                    mandar: (URL) throws -> URL? = Disco.mandarParaLixeira) throws -> URL? {
-        try filaDaLixeira.withLock { _ throws -> URL? in
+        let antes = VersaoDoArquivo(url)
+        return try filaDaLixeira.withLock { _ throws -> URL? in
             var tentativa = 1
             while true {
                 // A espera na fila pode ser longa: um Parar que chega nela vence.
                 if Parada.pedida { throw CancellationError() }
                 do { return try mandar(url) } catch {
-                    // Só tenta de novo se nada saiu do lugar.
-                    guard tentativa < 3, !Recuperacao.ausente(url) else { throw error }
+                    // Só tenta de novo se o mesmo arquivo continua no lugar. Outro que tenha chegado
+                    // ao caminho depois do erro fica onde está.
+                    guard tentativa < 3, antes != nil, VersaoDoArquivo(url)?.mesmoArquivo(antes) == true else { throw error }
                     tentativa += 1
                     usleep(100_000)
                 }

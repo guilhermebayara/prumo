@@ -2,6 +2,10 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 10/12/2026 (Gui, Sobrescrever em pendrive exFAT)
+
+- No exFAT, que não tem permuta atômica de arquivos, Sobrescrever no mesmo nome segue com rename e aceita a janela curta em que outro app salva exatamente esse nome no mesmo instante. Escolha do Gui: "A. Aceitar a janela curta". No APFS a troca usa permuta e devolve a foto de outro app. A alternativa recusada mandava o original à Lixeira do pendrive.
+
 ## 08/12/2026 (Gui, changelog)
 
 - O Prumo mantém um CHANGELOG.md na raiz, em português, por versão. Escolha do Gui: "vamos manter um changelog também". Regra: cada PR que muda o app acrescenta sua linha na versão em andamento; a versão ganha data quando é fechada.

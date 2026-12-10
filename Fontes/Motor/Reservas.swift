@@ -13,6 +13,15 @@ extension VersaoDoArquivo {
     }
 }
 
+extension VersaoDoArquivo {
+    /// O mesmo arquivo com o mesmo conteúdo, sem olhar o ctime, que muda com rename e Lixeira.
+    func mesmoArquivo(_ outra: VersaoDoArquivo?) -> Bool {
+        guard let outra else { return false }
+        return volume == outra.volume && inode == outra.inode && bytes == outra.bytes
+            && segundos == outra.segundos && nanos == outra.nanos
+    }
+}
+
 /// A mesma tabela atende a todas as filas. Só a consulta e a reserva usam o mutex.
 /// A leitura, a codificação e as operações no volume continuam em paralelo.
 enum Reservas {

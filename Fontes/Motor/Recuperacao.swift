@@ -93,7 +93,7 @@ public enum Recuperacao {
 
     private static func reconciliar(_ r: RegistroDaLixeira) throws -> URL {
         if ausente(r.temporario) {
-            if r.confere(r.destino) { return r.destino }
+            if r.confere(r.destino) { Disco.mostrar(r.destino); return r.destino }
             if VersaoDoArquivo(r.origem) == r.versao { return r.origem }
             throw ErroDoPrumo.conferenciaFalhou
         }
@@ -104,6 +104,8 @@ public enum Recuperacao {
         }
         // A cópia exclusiva pode ter terminado os bytes antes de remover o temporário.
         if r.confere(r.destino) {
+            // Uma queda depois do último byte e antes de tirar o oculto deixaria a saída escondida.
+            Disco.mostrar(r.destino)
             try FileManager.default.removeItem(at: r.temporario)
             return r.destino
         }
@@ -163,7 +165,8 @@ public enum Recuperacao {
         guard fd >= 0 else { return false }
         defer { close(fd) }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, Int64(info.st_size) < total,
+        // Um arquivo vazio não diz de quem é: fica como pendência, para a pessoa decidir.
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, Int64(info.st_size) < total,
               Disco.mesmoArquivo(fd, destino) else { return false }
         let tamanho = Int64(info.st_size)
         guard iguais(fd, entrada, ate: tamanho) else { return false }

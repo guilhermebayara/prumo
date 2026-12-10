@@ -1,26 +1,28 @@
-Codex · GPT-6.2 Sol · Medium · releitura das correções contra a lista fechada da primeira rodada; o mecanismo novo é pequeno e os casos já viraram testes.
+Codex · GPT-6.2 Sol · Medium · releitura de correções contra lista fechada, com os casos já escritos como testes.
 
-# Releitura: correções da revisão do PR 23
+# Releitura: correções do motor de lote do Prumo (PR 23)
 
-Para colar no Codex, no Mac, dentro do clone de guilhermebayara/prumo, na branch `tst-colisao-atomica`. A primeira rodada está em `docs/revisoes/colisao-atomica.md` e nos comentários do PR 23. Lista fechada: só os itens abaixo. Achado fora dela entra como observação no fim, sem peso de bloqueio. Comente no PR, um comentário por item, com "confere" ou "não confere". Não mude código nem teste na branch.
+O Prumo é um app de Mac meu, em Swift, que converte fotos em lote. Este pedido é uma revisão de corretude: quero saber se alguma situação comum faz o app perder ou estragar uma foto do usuário. Rode no Mac, dentro do clone de guilhermebayara/prumo, na branch `tst-colisao-atomica`.
+
+A primeira revisão está em `docs/revisoes/colisao-atomica.md` e nos comentários do PR 23. Esta é a releitura das correções. Lista fechada: só os itens abaixo. Outro achado entra como observação no fim. Comente no PR 23, um comentário por item, com "confere" ou "não confere". Não mude código nem teste na branch.
 
 Escreva em português. Sem travessão e sem a construção "não é x, é y".
 
 ## O que mudou desde `09326bd`
 
-- A publicação com marca saiu. Em volume sem `RENAME_EXCL`, a saída volta a ser copiada pelo descritor criado com `O_EXCL` (`Disco.copiarComExclusividade`). Uma queda no meio deixa no nome final o começo dos bytes conferidos, e `Recuperacao.completar` termina a cópia pelo mesmo descritor, só quando o destino é exatamente um prefixo do temporário conferido e o original já foi para a Lixeira.
-- `Reservas.usar` reserva o original pelo nome e pela identidade (volume e inode). A chave de nome dobra a caixa com `NomesDeSaida.chave`, que leva "Σ" e "ς" a "σ"; `livre` e `mesmoNome` usam a mesma dobra. `usar` agora também recebe `VersaoDoArquivo`.
-- Erro devolvido depois da troca: com Lixeira, `converter` confere se o temporário saiu e o destino tem a assinatura dos bytes conferidos antes de devolver o original; com Pasta nova e cópia intacta, `moverParaNomeLivre` faz a mesma conferência.
-- A Lixeira roda em série (`Disco.paraLixeiraEmSerie`) e tenta até três vezes, só enquanto o arquivo continua no lugar.
+- Em pendrive exFAT, a saída é copiada por um arquivo novo criado com `O_EXCL` (`Disco.copiarComExclusividade`). Se o app fechar no meio da cópia, a próxima abertura termina a cópia (`Recuperacao.completar`). Isso só acontece quando o arquivo no destino tem exatamente o começo dos bytes da saída conferida e o original já está na Lixeira.
+- O app reserva cada original pelo nome e pelo arquivo em si, com volume e inode (`Reservas.usar`). O nome é comparado sem distinguir caixa, com `NomesDeSaida.chave`, para que "Σ.jpg" e "ς.jpg" contem como o mesmo nome.
+- Se o disco devolver erro depois de a saída já estar no lugar, o app confere os bytes pela assinatura e mantém a saída (`Gravacao.converter` e `moverParaNomeLivre`).
+- A ida para a Lixeira é feita uma de cada vez e tenta de novo enquanto a foto continua no lugar (`Disco.paraLixeiraEmSerie`).
 
 ## Lista fechada
 
-1. **Item 1 da primeira rodada.** Rode `reservaDeEscritaRespeitaACaixaDoVolume` no APFS e no exFAT. Procure outro par de nomes que o volume resolva para o mesmo arquivo e que a chave e a identidade deixem passar.
-2. **Itens 2 e 4.** Confira que nenhum caminho de sucesso escreve ou renomeia por caminho sobre um arquivo que não foi criado pela própria publicação. A remoção depois de falha continua por caminho, logo depois de conferir a identidade do descritor; diga se essa janela é maior do que a do PR 20.
-3. **Item 3.** Rode `erroDepoisDaPublicacao` nos dois modos. Procure um caso em que a conferência por assinatura aceite como saída um arquivo que esta tarefa não publicou.
-4. **Item 5.** Rode `quedaDuranteCopia` nos oito casos, no APFS e no exFAT. Diga se `completar` pode estender um arquivo alheio, e o que acontece se a queda ocorrer durante o próprio `completar`.
-5. **Item 7.** Rode `ColisaoParalelaTestes` 50 vezes no APFS e 40 no exFAT recém-montado, com `PRUMO_VOLUME_DE_TESTE`. Informe as rodadas inteiras e, em falha, o erro do sistema por trás de `.lixeiraFalhou`.
+1. **Duas tarefas na mesma foto.** Rode `reservaDeEscritaRespeitaACaixaDoVolume` no APFS e numa imagem exFAT descartável. Existe algum par de nomes que aponte para a mesma foto no disco e receba duas reservas? Se existir, a foto do usuário pode ser perdida?
+2. **Gravação só no que o app criou.** Quando a gravação dá certo, o app escreve ou renomeia apenas arquivos que ele mesmo criou nesta tarefa? A limpeza depois de uma falha no exFAT remove o arquivo pelo caminho, logo depois de conferir que é o mesmo que o app abriu. Esse intervalo é maior do que o do PR 20?
+3. **Erro do disco depois da gravação.** Rode `erroDepoisDaPublicacao` nos dois modos. A conferência por assinatura pode aceitar como saída um arquivo que não veio desta tarefa?
+4. **App fechado no meio da cópia.** Rode `quedaDuranteCopia` nos oito casos, no APFS e no exFAT. `completar` pode acrescentar bytes a um arquivo que não é a saída desta tarefa? O que acontece se o app fechar durante o próprio `completar`?
+5. **Estabilidade.** Rode `ColisaoParalelaTestes` 50 vezes no APFS e 40 num exFAT recém-montado, com `PRUMO_VOLUME_DE_TESTE`. Informe quantas rodadas passaram inteiras. Se aparecer `.lixeiraFalhou`, traga o erro do sistema por trás dele.
 
 ## Como responder
 
-Para cada item: confere ou não confere, com o trecho de código e, quando não confere, um caso que reproduz em Swift Testing. Diga o tamanho do estrago em uma linha.
+Para cada item: confere ou não confere, com o trecho de código. Quando não confere, mande um caso em Swift Testing que reproduz. Diga o estrago em uma linha: perde foto, deixa o original fora do lugar, deixa arquivo escondido ou só troca o nome.
