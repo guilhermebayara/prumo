@@ -858,6 +858,129 @@ struct MotorDeLoteTestes {
         #expect(tentativas.n == 1)
     }
 
+    // Casos da releitura do Codex no PR 23.
+
+    @Test("Sobrescrever devolve a foto que outro app salvou no caminho depois da conferência")
+    func trocaNoLugarPreservaFotoQueChegouDepoisDaConferencia() throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.jpg")
+        let outra = try b.imagem("outra.jpg", altura: 240)
+        let bytesAlheios = try conteudo(outra)
+        // Sem permuta no volume (exFAT), a troca no lugar ainda usa rename: decisão pendente do Gui.
+        let x = b.pasta.appendingPathComponent("x"), y = b.pasta.appendingPathComponent("y")
+        try Data([1]).write(to: x)
+        try Data([2]).write(to: y)
+        guard renamex_np(x.path, y.path, UInt32(RENAME_SWAP)) == 0 else { return }
+        var disco = Disco.real
+        disco.trocar = { original, novo in
+            try bytesAlheios.write(to: original, options: .atomic)
+            return try Disco.real.trocar(original, novo)
+        }
+        let ficha = try Imagem.ficha(de: origem)
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converter(origem, ficha: ficha, ajustes: pequeno, originais: .sobrescrever, pastaNova: nil,
+                                   gravaveis: Imagem.gravaveis, disco: disco)
+        }
+        #expect(try conteudo(origem) == bytesAlheios)
+        #expect(temporarios(b.pasta).isEmpty)
+    }
+
+    @Test("A Lixeira devolve a foto que outro app salvou no caminho depois da conferência")
+    func lixeiraDevolveFotoQueChegouDepois() throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let outra = try b.imagem("outra.png", tipo: .png, altura: 240)
+        let bytesAlheios = try conteudo(outra)
+        var (disco, _) = try discoDeTeste(b)
+        let base = disco
+        disco.paraLixeira = { url in
+            try bytesAlheios.write(to: url, options: .atomic)
+            return try base.paraLixeira(url)
+        }
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno, originais: .lixeira,
+                                   pastaNova: nil, gravaveis: Imagem.gravaveis, disco: disco)
+        }
+        #expect(try conteudo(origem) == bytesAlheios)
+        #expect(!FileManager.default.fileExists(atPath: b.pasta.appendingPathComponent("foto.jpg").path))
+        #expect(temporarios(b.pasta).isEmpty)
+    }
+
+    @Test("Erro do disco com uma cópia de bytes iguais feita por outro processo não vira sucesso",
+          arguments: [Originais.lixeira, .pastaNova])
+    func erroComCopiaIdenticaAlheia(modo: Originais) throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let original = try conteudo(origem)
+        var (disco, lixeira) = try discoDeTeste(b)
+        let pasta = try modo == .pastaNova ? Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues) : b.pasta
+        let destino = pasta.appendingPathComponent("foto.jpg")
+        disco.mover = { de, para in
+            if para == destino {
+                try FileManager.default.copyItem(at: de, to: para)
+                try FileManager.default.removeItem(at: de)
+                throw POSIXError(.ETIMEDOUT)
+            }
+            try Disco.real.mover(de, para)
+        }
+        #expect(throws: ErroDoPrumo.naoGravou) {
+            try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno,
+                                   originais: modo, pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
+        }
+        #expect(try conteudo(origem) == original)
+        if modo == .lixeira {
+            #expect(!FileManager.default.fileExists(atPath: lixeira.appendingPathComponent("foto.png").path))
+        }
+    }
+
+    @Test("A reabertura tira o oculto de uma saída que já estava inteira")
+    func recuperacaoDepoisDeEscreverTudoTiraOculto() throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let (disco, _) = try discoDeTeste(b)
+        let ficha = try Imagem.ficha(de: origem)
+        let dados = try Imagem.codificar(origem, ficha: ficha, ajustes: pequeno, gravaveis: Imagem.gravaveis)
+        let temp = b.pasta.appendingPathComponent(".prumo-teste.jpg")
+        try dados.write(to: temp)
+        var r = RegistroDaLixeira(origem: origem, versao: try #require(ficha.versao),
+                                  temporario: temp, destino: destino,
+                                  assinatura: Data(SHA256.hash(data: dados)))
+        do {
+            let diario = try Recuperacao.Diario(em: disco.pastaDoDiario)
+            try diario.salvar(r)
+            r.lixeira = try disco.paraLixeira(origem)
+            try diario.salvar(r)
+        }
+        try dados.write(to: destino)
+        try #require(chflags(destino.path, UInt32(UF_HIDDEN)) == 0)
+        _ = Recuperacao.reconciliar(em: disco.pastaDoDiario, idioma: .portugues)
+        let atual = URL(fileURLWithPath: destino.path)
+        #expect(try atual.resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
+        #expect(try conteudo(destino) == dados)
+    }
+
+    @Test("A Lixeira não tenta de novo numa foto que chegou ao caminho depois do erro")
+    func lixeiraNaoRepeteEmUmaFotoSubstituta() throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.jpg")
+        let outra = try b.imagem("outra.jpg", altura: 240)
+        let bytesAlheios = try conteudo(outra)
+        let fora = b.pasta.appendingPathComponent("lixeira.jpg")
+        var tentativas = 0
+        _ = try? Disco.paraLixeiraEmSerie(origem) { url in
+            tentativas += 1
+            if tentativas == 1 {
+                try bytesAlheios.write(to: url, options: .atomic)
+                throw POSIXError(.EBUSY)
+            }
+            try FileManager.default.moveItem(at: url, to: fora)
+            return fora
+        }
+        #expect(tentativas == 1)
+        #expect(try conteudo(origem) == bytesAlheios)
+    }
+
     /// O que a queda deixou no nome final enquanto o original estava na Lixeira.
     enum RestoNoDestino: String, CaseIterable { case vazio, parcial, alheio, maior }
 
@@ -899,13 +1022,14 @@ struct MotorDeLoteTestes {
         let avisos = Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues)
         #expect(avisos.count == 1)
         #expect(try conteudo(lixeira.appendingPathComponent(origem.lastPathComponent)) == antes)
-        if resto == .vazio || resto == .parcial {
+        if resto == .parcial {
             #expect(avisos.first?.contains("preservado") == true)
             #expect(try conteudo(destino) == dados)
             #expect(temporarios(b.pasta).isEmpty)
             #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
         } else {
-            // Sem ser o começo dos bytes conferidos, nada no destino é desta publicação.
+            // Sem ser o começo dos bytes conferidos, nada no destino é desta publicação. Um arquivo
+            // vazio não diz de quem é, e também fica para a pessoa decidir.
             #expect(avisos.first?.contains("pendente") == true)
             #expect(try conteudo(destino) == ocupante)
             #expect(try conteudo(temporario) == dados)
