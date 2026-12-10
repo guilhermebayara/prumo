@@ -546,4 +546,53 @@ struct VideoTestes {
         #expect(m.temporarios().isEmpty)
         #expect(m.nomes(m.lixeira).isEmpty)
     }
+
+    // MARK: Segunda releitura do PR 24
+
+    @Test("Temporário zerado dentro da operação de troca não fica publicado", arguments: [Originais.pastaNova, .lixeira, .sobrescrever])
+    func temporarioZeradoNaTroca(originais: Originais) throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let pasta = originais == .pastaNova ? try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues) : nil
+        let zerou = Sinal()
+        func zerar(_ arquivo: URL) {
+            guard arquivo.lastPathComponent.hasPrefix(".prumo-"),
+                  !zerou.valor.exchange(true, ordering: .acquiringAndReleasing) else { return }
+            try? FileHandle(forWritingTo: arquivo).truncate(atOffset: 0)
+        }
+        var disco = m.disco
+        disco.mover = { de, para in zerar(de); try Disco.real.mover(de, para) }
+        disco.trocar = { original, novo in zerar(novo); return try Disco.real.trocar(original, novo) }
+        #expect(throws: ErroDoPrumo.conferenciaFalhou) {
+            try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
+                                        disco: disco) { _ in }
+        }
+        #expect(zerou.valor.load(ordering: .acquiring))
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.nomes(m.lixeira).isEmpty)
+        #expect(m.temporarios().isEmpty)
+        if let pasta { #expect(m.nomes(pasta).isEmpty) }
+        #expect(m.nomes(m.disco.pastaDoDiario).isEmpty)
+    }
+
+    @Test("Parar que já chegou vale antes da ficha velha e da pasta que falta")
+    func pararQueJaChegou() async throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let ficha = try Video.ficha(de: url)
+        try Data("outro".utf8).write(to: url)
+        let disco = m.disco
+        for (originais, pasta) in [(Originais.lixeira, nil as URL?), (.pastaNova, nil)] {
+            let resultado = await Task.detached {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return Result { () throws(ErroDoPrumo) -> Gravado in
+                    try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
+                                                disco: disco) { _ in }
+                }
+            }.value
+            #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        }
+    }
 }

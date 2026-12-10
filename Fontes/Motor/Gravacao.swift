@@ -128,6 +128,10 @@ public enum Gravacao {
         let temporario = trabalho.url
         func descartar() { trabalho.descartar() }
         func temporarioConfere() -> Bool { trabalho.noLugar && VersaoDoArquivo(temporario) == conferido }
+        // Depois da troca, o arquivo publicado ainda tem o tamanho conferido. Pega o temporário
+        // mexido no instante entre a última conferência e a operação no volume. Só o tamanho: a
+        // troca no lugar copia as datas do original e o exFAT copia em vez de renomear.
+        func publicadoConfere(_ url: URL) -> Bool { VersaoDoArquivo(url)?.bytes == conferido.bytes }
 
         // Antes de mexer no original, confere de novo que é o mesmo arquivo lido, que a saída é a
         // que foi conferida e que ninguém pediu para parar.
@@ -148,7 +152,16 @@ public enum Gravacao {
             do {
                 let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover,
                                                    conferir: { Recuperacao.assinatura($0) == assinatura })
+                guard publicadoConfere(saida) else {
+                    // O original não mudou. A saída sai se ainda for o inode desta tarefa.
+                    if VersaoDoArquivo(saida).map({ $0.volume == conferido.volume && $0.inode == conferido.inode }) == true {
+                        unlink(saida.path)
+                    }
+                    throw ErroDoPrumo.conferenciaFalhou
+                }
                 return Gravado(saida: saida, bytes: bytes, original: .intacto)
+            } catch let erro as ErroDoPrumo {
+                throw erro
             } catch {
                 descartar()
                 throw .naoGravou
@@ -187,7 +200,18 @@ public enum Gravacao {
                     descartar()
                     throw .originalMudou
                 }
+                guard publicadoConfere(origem) else {
+                    // A saída mudou no instante da troca: o original, que está no temporário, volta.
+                    guard renamex_np(temporario.path, origem.path, UInt32(RENAME_SWAP)) == 0 else {
+                        throw .trocaIncerta(origem.path, temporario.path)
+                    }
+                    descartar()
+                    throw .conferenciaFalhou
+                }
                 descartar()
+            } else if !publicadoConfere(origem) {
+                // Sem permuta (exFAT), o original já não existe para voltar.
+                throw .trocaIncerta(origem.path, temporario.path)
             }
             return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
 
@@ -250,8 +274,6 @@ public enum Gravacao {
             do {
                 try diario.salvar(registro)
                 try disco.mover(temporario, destino)
-                diario.concluir()
-                return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
             } catch {
                 // Um volume de rede pode responder com erro depois de concluir a troca. Se o
                 // temporário saiu e o destino tem exatamente os bytes conferidos, a saída existe.
@@ -271,6 +293,20 @@ public enum Gravacao {
                 diario.concluir()
                 throw .naoGravou
             }
+            guard publicadoConfere(destino) else {
+                // A saída mudou no instante da troca: ela volta para o temporário e o original sai
+                // da Lixeira. Se algo falhar, o diário fica para a reabertura.
+                guard let guardado = registro.lixeira, (try? disco.mover(destino, temporario)) != nil else {
+                    throw .trocaIncerta(origem.path, destino.path)
+                }
+                do { try disco.mover(guardado, origem) }
+                catch { throw .originalForaDoLugar(guardado.path) }
+                descartar()
+                diario.concluir()
+                throw .conferenciaFalhou
+            }
+            diario.concluir()
+            return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
         }
     }
 
@@ -289,9 +325,16 @@ public enum Gravacao {
                                originais: Originais, pastaNova: URL?, disco: Disco,
                                antesDaTroca: () -> Void = {},
                                progresso: (Double) -> Void) throws(ErroDoPrumo) -> Gravado {
-        // 0. Quem é o original agora. Se ele mudar até a troca, nada acontece com ele.
+        // 0. Quem é o original agora. Se ele mudar até a troca, nada acontece com ele. Um Parar
+        // que já chegou vale antes de qualquer outro erro.
+        if Task.isCancelled { throw .paradoNoMeio }
         guard let versao = ficha.versao, versao.bytes == ficha.bytes else { throw .originalMudou }
-        let reserva = try Reservas.usar(origem, versao: versao, escrita: originais != .pastaNova)
+        let reserva: Reservas.Reserva
+        do {
+            reserva = try Reservas.usar(origem, versao: versao, escrita: originais != .pastaNova)
+        } catch {
+            throw Task.isCancelled ? .paradoNoMeio : error
+        }
         defer { Reservas.liberar(reserva) }
         let motivos = RaioX.avaliar(ficha, ajustes, extensao: origem.pathExtension).motivos
         let soRecipiente = ComandoDeVideo.soRecipiente(motivos)
@@ -299,7 +342,7 @@ public enum Gravacao {
         let pasta: URL
         switch originais {
         case .pastaNova:
-            guard let pastaNova else { throw .naoGravou }
+            guard let pastaNova else { throw Task.isCancelled ? .paradoNoMeio : .naoGravou }
             pasta = pastaNova
         case .lixeira, .sobrescrever:
             pasta = origem.deletingLastPathComponent()
@@ -308,7 +351,12 @@ public enum Gravacao {
 
         // 1 e 2. O ffmpeg grava no temporário escondido, com -n: nunca escreve por cima de nada. O
         // descritor da pasta segue a pasta se ela for renomeada, então o descarte não deixa sobra.
-        let trabalho = try Temporario(em: pasta, extensao: AjustesDeVideo.extensao)
+        let trabalho: Temporario
+        do {
+            trabalho = try Temporario(em: pasta, extensao: AjustesDeVideo.extensao)
+        } catch {
+            throw Task.isCancelled ? .paradoNoMeio : error
+        }
         let temporario = trabalho.url
         func descartar() { trabalho.descartar() }
         // Qualquer saída antes da troca descarta o temporário. O erro diz o que aconteceu primeiro:
