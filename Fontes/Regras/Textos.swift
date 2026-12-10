@@ -150,6 +150,9 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
     /// A troca falhou e o original não voltou ao lugar; o texto diz onde ele está.
     case trocaIncerta(String, String)
     case originalForaDoLugar(String)
+    /// A saída publicada na pasta nova não tem o tamanho conferido. O original não mudou, e nada
+    /// foi apagado, porque o nome pode já ser de outro app.
+    case saidaNaoConfere(String)
     case semSuporte(FormatoDeImagem)
     case cancelado
     /// A pessoa parou a fila no meio de um vídeo: a saída parcial foi descartada.
@@ -167,6 +170,7 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
         case .originalMudou: idioma.texto("O arquivo mudou enquanto eu trabalhava nele. Não mexi no original, e a saída foi descartada.", "The file changed while I was working on it. I didn't touch the original, and the output was discarded.")
         case .trocaIncerta(let origem, let temp): idioma.texto("Confira o original em \(origem) e o arquivo de trabalho em \(temp).", "Check the original at \(origem) and the working file at \(temp).")
         case .originalForaDoLugar(let caminho): idioma.texto("A troca falhou e o original não voltou para o lugar. Ele está em \(caminho).", "The swap failed and the original couldn't go back. It is at \(caminho).")
+        case .saidaNaoConfere(let caminho): idioma.texto("A saída em \(caminho) mudou depois da conferência. O original ficou como estava; confira esse arquivo antes de usar.", "The output at \(caminho) changed after its check. The original is unchanged; check that file before using it.")
         case .semSuporte(let formato): idioma.texto("Este Mac não grava \(formato.nome).", "This Mac can't write \(formato.nome).")
         case .cancelado: idioma.texto("Cancelado antes de começar. O original ficou como estava.", "Cancelled before it started. The original is unchanged.")
         case .paradoNoMeio: idioma.texto("Parado no meio. A saída foi descartada e o original ficou como estava.", "Stopped midway. The output was discarded and the original is unchanged.")

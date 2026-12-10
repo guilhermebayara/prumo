@@ -565,9 +565,20 @@ struct VideoTestes {
         var disco = m.disco
         disco.mover = { de, para in zerar(de); try Disco.real.mover(de, para) }
         disco.trocar = { original, novo in zerar(novo); return try Disco.real.trocar(original, novo) }
-        #expect(throws: ErroDoPrumo.conferenciaFalhou) {
-            try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
-                                        disco: disco) { _ in }
+        // Na pasta nova o original não mudou e nada é apagado: o erro aponta a saída que não confere.
+        do {
+            _ = try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
+                                            disco: disco) { _ in }
+            Issue.record("a conversão devia falhar")
+        } catch {
+            if originais == .pastaNova, let pasta {
+                guard case .saidaNaoConfere(let saida) = error else { Issue.record("erro \(error)"); return }
+                #expect(URL(fileURLWithPath: saida).deletingLastPathComponent().standardizedFileURL.path
+                        == pasta.standardizedFileURL.path)
+                try FileManager.default.removeItem(atPath: saida)
+            } else {
+                #expect(error == .conferenciaFalhou)
+            }
         }
         let zerado = zerou.valor.load(ordering: .acquiring)
         #expect(zerado)

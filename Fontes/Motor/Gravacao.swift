@@ -153,13 +153,9 @@ public enum Gravacao {
                 let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover,
                                                    conferir: { Recuperacao.assinatura($0) == assinatura })
                 guard publicadoConfere(saida) else {
-                    // O original não mudou. A saída é o nome que esta tarefa acabou de criar com
-                    // exclusividade (RENAME_EXCL, ou O_EXCL na cópia do exFAT), então sai. Se não
-                    // sair, o erro diz onde ela ficou.
-                    if unlink(saida.path) != 0, !Recuperacao.ausente(saida) {
-                        throw ErroDoPrumo.trocaIncerta(saida.path, temporario.path)
-                    }
-                    throw ErroDoPrumo.conferenciaFalhou
+                    // O original não mudou. Nada é apagado: o nome pode já ser de outro app. O erro
+                    // diz onde ficou o arquivo que não confere, para a pessoa olhar.
+                    throw ErroDoPrumo.saidaNaoConfere(saida.path)
                 }
                 return Gravado(saida: saida, bytes: bytes, original: .intacto)
             } catch let erro as ErroDoPrumo {
