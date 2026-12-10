@@ -28,7 +28,10 @@ conferir() {
   # As duas ferramentas passam pelas mesmas regras, e têm de sair da mesma compilação.
   local config ferramenta referencia=""
   for ferramenta in ffmpeg ffprobe; do
+    # Só as opções de configuração: o ffmpeg 9.1 ainda escreve "Exiting with exit code 0" no fim.
     config="$("$pasta/$ferramenta" -hide_banner -buildconf 2>/dev/null)" || { echo "o $ferramenta não roda"; return 1; }
+    config="$(grep -E -- '^[[:space:]]*--' <<<"$config" || true)"
+    [[ -n "$config" ]] || { echo "o $ferramenta não mostra a configuração"; return 1; }
     if grep -Eq -- '--enable-(gpl|nonfree|version3)' <<<"$config"; then echo "o $ferramenta tem GPL, LGPL 3 ou nonfree"; return 1; fi
     if grep -q "/Users/" <<<"$config"; then echo "o $ferramenta guarda um caminho com nome de usuário"; return 1; fi
     "$pasta/$ferramenta" -hide_banner -version 2>/dev/null | head -1 | grep -q "^$ferramenta version $VERSAO " \

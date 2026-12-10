@@ -126,6 +126,12 @@ targets:
               echo "error: o $ferramenta do app não roda."
               exit 1
             fi
+            # Só as opções de configuração: o ffmpeg 9.1 ainda escreve "Exiting with exit code 0" no fim.
+            config="$(printf '%s\n' "$config" | grep -E -- '^[[:space:]]*--' || true)"
+            if [ -z "$config" ]; then
+              echo "error: o $ferramenta do app não mostra a configuração."
+              exit 1
+            fi
             if printf '%s\n' "$config" | grep -Eq -- '--enable-(gpl|nonfree|version3)'; then
               echo "error: o $ferramenta do app tem GPL, LGPL 3 ou nonfree."
               exit 1
