@@ -1,7 +1,30 @@
 // A ficha técnica de uma imagem, o que o raio-x precisa saber dela. Quem lê o arquivo é o Motor
 // (ImageIO); aqui fica só o dado e o texto em mono, igual ao Review.
 
+/// Versão da entrada no volume quando o ImageIO leu a ficha.
+public struct VersaoDoArquivo: Sendable, Hashable, Codable {
+    public let volume: Int32
+    public let inode: UInt64
+    public let bytes: Int64
+    public let segundos: Int
+    public let nanos: Int
+    public let alteracao: Int
+    public let nanosAlteracao: Int
+
+    public init(volume: Int32, inode: UInt64, bytes: Int64, segundos: Int, nanos: Int,
+                alteracao: Int, nanosAlteracao: Int) {
+        self.volume = volume
+        self.inode = inode
+        self.bytes = bytes
+        self.segundos = segundos
+        self.nanos = nanos
+        self.alteracao = alteracao
+        self.nanosAlteracao = nanosAlteracao
+    }
+}
+
 public struct FichaDeImagem: Sendable, Hashable, Codable {
+    public var versao: VersaoDoArquivo?
     public var formato: FormatoDeImagem
     public var largura: Int
     public var altura: Int

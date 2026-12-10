@@ -120,7 +120,7 @@ struct PainelDeAjustes: View {
             .fixedSize()
         }
         if lote.ajustes.soHEIC {
-            Text("Esta receita só converte o que chega em HEIC.")
+            Text("Esta receita só muda o formato de fotos HEIC.")
                 .font(.system(size: 12))
                 .foregroundStyle(Cores.tintaSecundaria)
         }

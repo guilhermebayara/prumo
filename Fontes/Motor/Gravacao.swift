@@ -1,13 +1,16 @@
+import CryptoKit
+import Darwin
 import Foundation
 import Regras
+import Synchronization
 
 // Gravação da saída e o cuidado com os originais. Este é o ponto de erro caro do Prumo: tudo aqui
 // passa pela revisão de outra família (docs/revisoes/originais.md).
 //
 // A ordem é sempre a mesma, para que o original só mude depois de existir uma saída conferida:
-//   1. codifica em memória;
+//   1. codifica (a imagem em memória, o vídeo pelo ffmpeg);
 //   2. grava num arquivo temporário escondido na pasta da saída, sem sobrescrever nada;
-//   3. confere o temporário: abre como imagem, no formato e nas medidas esperadas;
+//   3. confere o temporário: abre inteiro, no formato e nas medidas esperadas;
 //   4. só então mexe no original (Lixeira ou troca no lugar) e dá o nome final à saída.
 // Qualquer falha antes do passo 4 apaga o temporário e deixa o original como estava.
 
@@ -65,11 +68,12 @@ public enum Gravacao {
     static func converter(_ origem: URL, ficha: FichaDeImagem, ajustes: AjustesDeImagem,
                           originais: Originais, pastaNova: URL?,
                           gravaveis: Set<FormatoDeImagem>, disco: Disco) throws(ErroDoPrumo) -> Gravado {
-        let fm = FileManager.default
         let formato = ajustes.formatoDeSaida(para: ficha.formato)
 
         // 0. Quem é o original agora. Se ele mudar até a troca, nada acontece com ele.
-        guard let identidade = Identidade(origem), identidade.bytes == ficha.bytes else { throw .originalMudou }
+        let reserva = try Reservas.usar(origem, ficha: ficha, escrita: originais != .pastaNova)
+        defer { Reservas.liberar(reserva) }
+        guard let versao = ficha.versao else { throw .originalMudou }
 
         // 1. Em memória.
         let dados = try Imagem.codificar(origem, ficha: ficha, ajustes: ajustes, gravaveis: gravaveis)
@@ -86,9 +90,9 @@ public enum Gravacao {
 
         // 2. Temporário escondido, na pasta da saída. O nome leva um UUID novo, então o que
         // existir nesse caminho depois de uma falha só pode ser pedaço desta gravação.
-        let temporario = pasta.appendingPathComponent(
-            NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: formato.extensao))
-        func descartar() { try? fm.removeItem(at: temporario) }
+        let trabalho = try Temporario(em: pasta, extensao: formato.extensao)
+        let temporario = trabalho.url
+        func descartar() { trabalho.descartar() }
         do {
             try disco.escrever(dados, temporario)
         } catch {
@@ -106,27 +110,30 @@ public enum Gravacao {
         let bytes = Int64(dados.count)
 
         // 4. O original.
-        return try assentar(temporario, origem: origem, identidade: identidade, originais: originais,
-                            pasta: pasta, nome: nomeDesejado, bytes: bytes, disco: disco)
+        return try publicar(trabalho, origem: origem, versao: versao, originais: originais, pasta: pasta,
+                            nome: nomeDesejado, bytes: bytes, assinatura: Data(SHA256.hash(data: dados)),
+                            disco: disco)
     }
 
-    /// O passo 4, comum a imagem e vídeo: a saída conferida está em `temporario`, na pasta da
-    /// saída. Só agora o original muda, e só se ainda for o mesmo arquivo lido. Qualquer falha
-    /// descarta o temporário e devolve o original ao lugar.
-    static func assentar(_ temporario: URL, origem: URL, identidade: Identidade, originais: Originais,
-                         pasta: URL, nome nomeDesejado: String, bytes: Int64, disco: Disco) throws(ErroDoPrumo) -> Gravado {
-        let fm = FileManager.default
-        func descartar() { try? fm.removeItem(at: temporario) }
+    /// O passo 4, comum a imagem e vídeo. A saída conferida está no temporário, na pasta da saída,
+    /// e `assinatura` é o SHA-256 dos bytes conferidos. Só agora o original muda, e só se ainda for
+    /// o arquivo lido.
+    private static func publicar(_ trabalho: Temporario, origem: URL, versao: VersaoDoArquivo,
+                                 originais: Originais, pasta: URL, nome nomeDesejado: String, bytes: Int64,
+                                 assinatura: Data, disco: Disco) throws(ErroDoPrumo) -> Gravado {
+        let temporario = trabalho.url
+        func descartar() { trabalho.descartar() }
 
         // Antes de mexer no original, confere de novo que é o mesmo arquivo lido.
-        if originais != .pastaNova, Identidade(origem) != identidade {
+        if VersaoDoArquivo(origem) != versao {
             descartar()
             throw .originalMudou
         }
         switch originais {
         case .pastaNova:
             do {
-                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover)
+                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover,
+                                                   conferir: { Recuperacao.assinatura($0) == assinatura })
                 return Gravado(saida: saida, bytes: bytes, original: .intacto)
             } catch {
                 descartar()
@@ -139,44 +146,90 @@ public enum Gravacao {
                 let saida = try disco.trocar(origem, temporario) ?? origem
                 return Gravado(saida: saida, bytes: bytes, original: .sobrescrito)
             } catch {
-                descartar()
-                if fm.fileExists(atPath: origem.path) { throw .naoGravou }
-                // O sistema pode ter tirado o original do lugar e dito onde o deixou.
+                // A URL de trabalho pode agora conter o único original.
                 let deslocado = (error as NSError).userInfo["NSFileOriginalItemLocationKey"] as? URL
-                if let deslocado, (try? disco.mover(deslocado, origem)) != nil { throw .naoGravou }
-                throw .originalForaDoLugar(deslocado?.path ?? origem.path)
+                if let deslocado, !Recuperacao.ausente(deslocado) {
+                    if Recuperacao.ausente(origem), (try? disco.mover(deslocado, origem)) != nil {
+                        descartar()
+                        throw .naoGravou
+                    }
+                    if deslocado.standardizedFileURL != temporario.standardizedFileURL { descartar() }
+                    throw .originalForaDoLugar(deslocado.path)
+                }
+                if VersaoDoArquivo(origem) == versao {
+                    descartar()
+                    throw .naoGravou
+                }
+                // Sem confirmação do volume, preserve as duas localizações para inspeção.
+                throw .trocaIncerta(origem.path, temporario.path)
             }
 
         case .lixeira, .sobrescrever:
-            // Sobrescrever com troca de formato também manda o original para a Lixeira: nunca
-            // apagamos sem volta um arquivo que a saída não substituiu no mesmo nome.
-            let naLixeira: URL?
+            let destino: URL
+            let reservaDeSaida: Reservas.Reserva?
             do {
-                naLixeira = try disco.paraLixeira(origem)
+                if nomeDesejado == origem.lastPathComponent {
+                    (destino, reservaDeSaida) = (origem, nil)
+                } else {
+                    (destino, reservaDeSaida) = try Reservas.destino(em: pasta, nome: nomeDesejado, ocupados: [])
+                }
             } catch {
                 descartar()
-                throw .lixeiraFalhou
+                throw .naoGravou
+            }
+            defer { if let reservaDeSaida { Reservas.liberar(reservaDeSaida) } }
+
+            var registro = RegistroDaLixeira(origem: origem, versao: versao, temporario: temporario,
+                                             destino: destino, assinatura: assinatura)
+            let diario: Recuperacao.Diario
+            do {
+                diario = try Recuperacao.Diario(em: disco.pastaDoDiario)
+                try diario.salvar(registro)
+            } catch {
+                descartar()
+                throw .naoGravou
+            }
+            defer { withExtendedLifetime(diario) {} }
+            guard VersaoDoArquivo(origem) == versao else {
+                descartar()
+                diario.concluir()
+                throw .originalMudou
             }
             do {
-                let saida = try moverParaNomeLivre(temporario, pasta: pasta, nome: nomeDesejado, mover: disco.mover)
-                return Gravado(saida: saida, bytes: bytes, original: .naLixeira(naLixeira))
+                registro.lixeira = try disco.paraLixeira(origem)
             } catch {
-                // Devolve o original da Lixeira e descarta a saída. Se ele não voltar, o erro diz
-                // onde ele está.
-                descartar()
-                guard let naLixeira else { throw .originalForaDoLugar(origem.path) }
-                do {
-                    try disco.mover(naLixeira, origem)
-                } catch {
-                    throw .originalForaDoLugar(naLixeira.path)
+                if VersaoDoArquivo(origem) == versao {
+                    descartar()
+                    diario.concluir()
+                    throw .lixeiraFalhou
                 }
+                throw .trocaIncerta(origem.path, temporario.path)
+            }
+            do {
+                try diario.salvar(registro)
+                try disco.mover(temporario, destino)
+                diario.concluir()
+                return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
+            } catch {
+                // Um volume de rede pode responder com erro depois de concluir a troca. Se o
+                // temporário saiu e o destino tem exatamente os bytes conferidos, a saída existe.
+                if Recuperacao.ausente(temporario), registro.confere(destino) {
+                    diario.concluir()
+                    return Gravado(saida: destino, bytes: bytes, original: .naLixeira(registro.lixeira))
+                }
+                // Se a devolução falhar, o registro e o arquivo conferido ficam para a reabertura.
+                guard let guardado = registro.lixeira else { throw .trocaIncerta(origem.path, temporario.path) }
+                do { try disco.mover(guardado, origem) }
+                catch { throw .originalForaDoLugar(guardado.path) }
+                descartar()
+                diario.concluir()
                 throw .naoGravou
             }
         }
     }
 
     /// Converte um vídeo pelo perfil de tela e cuida do original como na imagem. O ffmpeg grava
-    /// direto no temporário; o resto do caminho é o mesmo.
+    /// direto no temporário; da conferência em diante, o caminho é o mesmo.
     public static func converterVideo(_ origem: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
                                       originais: Originais, pastaNova: URL?,
                                       progresso: (Double) -> Void = { _ in }) throws(ErroDoPrumo) -> Gravado {
@@ -185,13 +238,15 @@ public enum Gravacao {
     }
 
     /// `antesDaTroca` roda logo antes do ponto sem volta; os testes usam para chegar ali com a
-    /// tarefa cancelada.
+    /// tarefa cancelada ou com o original editado.
     static func converterVideo(_ origem: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
                                originais: Originais, pastaNova: URL?, disco: Disco,
                                antesDaTroca: () -> Void = {},
                                progresso: (Double) -> Void) throws(ErroDoPrumo) -> Gravado {
-        let fm = FileManager.default
-        guard let identidade = Identidade(origem), identidade.bytes == ficha.bytes else { throw .originalMudou }
+        // 0. Quem é o original agora. Se ele mudar até a troca, nada acontece com ele.
+        guard let versao = ficha.versao, versao.bytes == ficha.bytes else { throw .originalMudou }
+        let reserva = try Reservas.usar(origem, versao: versao, escrita: originais != .pastaNova)
+        defer { Reservas.liberar(reserva) }
         let motivos = RaioX.avaliar(ficha, ajustes, extensao: origem.pathExtension).motivos
         let soRecipiente = ComandoDeVideo.soRecipiente(motivos)
 
@@ -205,11 +260,11 @@ public enum Gravacao {
         }
         let nomeDesejado = NomesDeSaida.nome(original: origem.lastPathComponent, extensao: AjustesDeVideo.extensao)
 
-        // Temporário escondido com UUID novo: o ffmpeg grava com -n, então nunca escreve por cima
-        // de nada.
-        let temporario = pasta.appendingPathComponent(
-            NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: AjustesDeVideo.extensao))
-        func descartar() { try? fm.removeItem(at: temporario) }
+        // 1 e 2. O ffmpeg grava no temporário escondido, com -n: nunca escreve por cima de nada. O
+        // descritor da pasta segue a pasta se ela for renomeada, então o descarte não deixa sobra.
+        let trabalho = try Temporario(em: pasta, extensao: AjustesDeVideo.extensao)
+        let temporario = trabalho.url
+        func descartar() { trabalho.descartar() }
         do {
             try Video.codificar(origem, para: temporario, ficha: ficha, ajustes: ajustes, motivos: motivos,
                                 progresso: progresso)
@@ -217,14 +272,17 @@ public enum Gravacao {
             descartar()
             throw error
         }
-        guard Video.conferir(temporario, original: ficha, ajustes: ajustes, soRecipiente: soRecipiente) else {
+
+        // 3. Conferência. Parar durante ela também encerra o ffmpeg dela: a saída é descartada do
+        // mesmo jeito, e o original nunca foi tocado.
+        guard Video.conferir(temporario, original: ficha, ajustes: ajustes, soRecipiente: soRecipiente),
+              let assinatura = Recuperacao.assinatura(temporario) else {
             descartar()
-            // Parar durante a conferência também encerra o ffmpeg dela: a saída é descartada do
-            // mesmo jeito, e o original nunca foi tocado.
             throw Task.isCancelled ? .paradoNoMeio : .conferenciaFalhou
         }
         copiarDatas(de: origem, para: temporario)
-        let bytes = Int64((try? temporario.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        let bytes = VersaoDoArquivo(temporario)?.bytes ?? 0
+
         // O ponto sem volta é a troca com o original. Um Parar que chega até aqui ganha: a saída
         // conferida é descartada e o original fica. Depois daqui, a troca vai até o fim, como na
         // imagem.
@@ -233,41 +291,80 @@ public enum Gravacao {
             descartar()
             throw .paradoNoMeio
         }
-        return try assentar(temporario, origem: origem, identidade: identidade, originais: originais,
-                            pasta: pasta, nome: nomeDesejado, bytes: bytes, disco: disco)
+
+        // 4. O original.
+        return try publicar(trabalho, origem: origem, versao: versao, originais: originais, pasta: pasta,
+                            nome: nomeDesejado, bytes: bytes, assinatura: assinatura, disco: disco)
     }
 
-    /// Copia um arquivo no prumo para a pasta nova, com nome livre. O original não muda.
     public static func copiarIntacto(_ origem: URL, para pasta: URL) throws(ErroDoPrumo) -> URL {
-        let fm = FileManager.default
-        for _ in 0..<50 {
-            let existentes = Set((try? fm.contentsOfDirectory(atPath: pasta.path)) ?? [])
-            let destino = pasta.appendingPathComponent(NomesDeSaida.livre(origem.lastPathComponent, existentes: existentes))
-            do {
-                try fm.copyItem(at: origem, to: destino)
-                return destino
-            } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
-                continue
-            } catch {
-                throw .naoGravou
-            }
-        }
-        throw .naoGravou
+        try entregarIntacto(origem, ficha: Imagem.ficha(de: origem), para: pasta).saida
     }
 
-    /// Dá ao arquivo um nome livre na pasta. Nunca sobrescreve: se outro arquivo ocupar o nome no
-    /// meio do caminho, tenta o próximo.
+    static func entregarIntacto(_ origem: URL, ficha: FichaDeImagem, para pasta: URL?) throws(ErroDoPrumo) -> Gravado {
+        let reserva = try Reservas.usar(origem, ficha: ficha, escrita: false)
+        defer { Reservas.liberar(reserva) }
+        guard let pasta else {
+            guard try Imagem.ficha(de: origem) == ficha else { throw .originalMudou }
+            return Gravado(saida: origem, bytes: ficha.bytes, original: .intacto)
+        }
+        let trabalho = try Temporario(em: pasta, extensao: origem.pathExtension)
+        let temp = trabalho.url
+        defer { trabalho.descartar() }
+        do { try FileManager.default.copyItem(at: origem, to: temp) }
+        catch { throw .naoGravou }
+        guard VersaoDoArquivo(origem) == ficha.versao else { throw .originalMudou }
+        var copiada = try Imagem.ficha(de: temp)
+        copiada.versao = ficha.versao
+        guard copiada == ficha, let assinatura = Recuperacao.assinatura(temp) else { throw .conferenciaFalhou }
+        do {
+            let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent,
+                                               conferir: { Recuperacao.assinatura($0) == assinatura })
+            return Gravado(saida: saida, bytes: ficha.bytes, original: .intacto)
+        } catch { throw .naoGravou }
+    }
+
+    /// O mesmo para um vídeo que já está no prumo: a cópia confere byte a byte com o original.
+    static func entregarIntacto(_ origem: URL, video ficha: FichaDeVideo, para pasta: URL?) throws(ErroDoPrumo) -> Gravado {
+        guard let versao = ficha.versao, versao.bytes == ficha.bytes else { throw .originalMudou }
+        let reserva = try Reservas.usar(origem, versao: versao, escrita: false)
+        defer { Reservas.liberar(reserva) }
+        guard let pasta else {
+            guard VersaoDoArquivo(origem) == versao else { throw .originalMudou }
+            return Gravado(saida: origem, bytes: ficha.bytes, original: .intacto)
+        }
+        let trabalho = try Temporario(em: pasta, extensao: origem.pathExtension)
+        let temp = trabalho.url
+        defer { trabalho.descartar() }
+        do { try FileManager.default.copyItem(at: origem, to: temp) }
+        catch { throw .naoGravou }
+        guard VersaoDoArquivo(origem) == versao else { throw .originalMudou }
+        guard VersaoDoArquivo(temp)?.bytes == versao.bytes, let assinatura = Recuperacao.assinatura(temp),
+              Recuperacao.assinatura(origem) == assinatura else { throw .conferenciaFalhou }
+        guard VersaoDoArquivo(origem) == versao else { throw .originalMudou }
+        do {
+            let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent,
+                                               conferir: { Recuperacao.assinatura($0) == assinatura })
+            return Gravado(saida: saida, bytes: ficha.bytes, original: .intacto)
+        } catch { throw .naoGravou }
+    }
+
     static func moverParaNomeLivre(_ arquivo: URL, pasta: URL, nome: String,
-                                   mover: (URL, URL) throws -> Void = Disco.real.mover) throws -> URL {
-        let fm = FileManager.default
+                                   mover: (URL, URL) throws -> Void = Disco.real.mover,
+                                   conferir: ((URL) -> Bool)? = nil) throws -> URL {
+        var ocupados: Set<String> = []
         for _ in 0..<50 {
-            let existentes = Set((try? fm.contentsOfDirectory(atPath: pasta.path)) ?? [])
-            let destino = pasta.appendingPathComponent(NomesDeSaida.livre(nome, existentes: existentes))
+            let (destino, reserva) = try Reservas.destino(em: pasta, nome: nome, ocupados: ocupados)
+            defer { Reservas.liberar(reserva) }
             do {
                 try mover(arquivo, destino)
                 return destino
             } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
-                continue
+                ocupados.insert(destino.lastPathComponent)
+            } catch {
+                // Erro depois da troca concluída (volume de rede): o arquivo já está no destino.
+                if let conferir, Recuperacao.ausente(arquivo), conferir(destino) { return destino }
+                throw error
             }
         }
         throw CocoaError(.fileWriteFileExists)
@@ -284,6 +381,22 @@ public enum Gravacao {
     }
 }
 
+/// O descritor continua apontando para a pasta se ela for renomeada durante a escrita.
+private final class Temporario {
+    let url: URL
+    private let diretorio: Int32
+
+    init(em pasta: URL, extensao: String) throws(ErroDoPrumo) {
+        diretorio = open(pasta.path, O_RDONLY | O_DIRECTORY)
+        guard diretorio >= 0 else { throw .naoGravou }
+        url = pasta.appendingPathComponent(NomesDeSaida.temporario(identificador: UUID().uuidString,
+                                                                   extensao: extensao))
+    }
+
+    func descartar() { _ = unlinkat(diretorio, url.lastPathComponent, 0) }
+    deinit { close(diretorio) }
+}
+
 /// As operações de disco da troca com o original. Os testes trocam uma delas por uma que falha.
 struct Disco: Sendable {
     var escrever: @Sendable (Data, URL) throws -> Void
@@ -291,41 +404,103 @@ struct Disco: Sendable {
     var mover: @Sendable (URL, URL) throws -> Void
     var trocar: @Sendable (URL, URL) throws -> URL?
 
+    var pastaDoDiario: URL = Recuperacao.pasta
+
     static let real = Disco(
         escrever: { dados, url in try dados.write(to: url, options: .withoutOverwriting) },
-        paraLixeira: { url in
-            var resultado: NSURL?
-            try FileManager.default.trashItem(at: url, resultingItemURL: &resultado)
-            return resultado as URL?
+        paraLixeira: { url in try paraLixeiraEmSerie(url) },
+        mover: { de, para in
+            guard renamex_np(de.path, para.path, UInt32(RENAME_EXCL)) == 0 else {
+                if errno == ENOTSUP {
+                    try copiarComExclusividade(de, para: para)
+                    return
+                }
+                if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
         },
-        mover: { de, para in try FileManager.default.moveItem(at: de, to: para) },
-        trocar: { original, novo in try FileManager.default.replaceItemAt(original, withItemAt: novo) }
+        trocar: { original, novo in
+            // Preserve permissões e ACL ao publicar o inode novo, inclusive com Remover.
+            guard copyfile(original.path, novo.path, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0,
+                  rename(novo.path, original.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return original
+        }
     )
-}
 
-/// O que identifica o arquivo lido: o mesmo inode, o mesmo tamanho, a mesma data de modificação e
-/// a mesma data de alteração (ctime). A data de modificação pode ser reposta por quem edita; a de
-/// alteração, não: qualquer escrita ou troca de atributo a move.
-struct Identidade: Equatable {
-    let volume: Int32
-    let inode: UInt64
-    let bytes: Int64
-    let modificacao: timespec
-    let alteracao: timespec
+    /// Volumes como exFAT recusam RENAME_EXCL. O descritor criado com O_EXCL pertence a esta
+    /// publicação, e os bytes vão por ele: nada escrito aqui alcança um arquivo alheio, mesmo que
+    /// o nome mude de dono no meio. Uma queda deixa no nome final o começo dos bytes conferidos,
+    /// e a recuperação completa pelo mesmo caminho (Recuperacao.completar).
+    static func copiarComExclusividade(_ de: URL, para destino: URL) throws {
+        let entrada = open(de.path, O_RDONLY | O_NOFOLLOW)
+        guard entrada >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(entrada) }
+        let saida = open(destino.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard saida >= 0 else {
+            if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(saida) }
 
-    init?(_ url: URL) {
-        var info = stat()
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-        volume = info.st_dev
-        inode = info.st_ino
-        bytes = Int64(info.st_size)
-        modificacao = info.st_mtimespec
-        alteracao = info.st_ctimespec
+        do {
+            guard fcopyfile(entrada, saida, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            // No exFAT, o temporário nasce oculto porque o nome começa com ponto, e COPYFILE_ALL
+            // leva essa marca junto. A saída tem de aparecer no Finder.
+            mostrar(saida)
+            guard fsync(saida) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard mesmoArquivo(entrada, de), mesmoArquivo(saida, destino),
+                  FileManager.default.contentsEqual(atPath: de.path, andPath: destino.path) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        } catch {
+            // A remoção é por caminho, logo depois de conferir que o nome ainda é deste descritor.
+            // Sobra uma janela curta entre as duas chamadas; o macOS não remove por descritor.
+            if mesmoArquivo(saida, destino) { unlink(destino.path) }
+            throw error
+        }
+        // A saída já está inteira e conferida. Se o temporário não sair, ele só sobra escondido.
+        unlink(de.path)
     }
 
-    static func == (a: Identidade, b: Identidade) -> Bool {
-        a.volume == b.volume && a.inode == b.inode && a.bytes == b.bytes
-            && a.modificacao.tv_sec == b.modificacao.tv_sec && a.modificacao.tv_nsec == b.modificacao.tv_nsec
-            && a.alteracao.tv_sec == b.alteracao.tv_sec && a.alteracao.tv_nsec == b.alteracao.tv_nsec
+    /// Tira a marca de oculto que um nome com ponto deixa nos volumes FAT e exFAT.
+    static func mostrar(_ fd: Int32) {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_flags & UInt32(UF_HIDDEN) != 0 else { return }
+        fchflags(fd, info.st_flags & ~UInt32(UF_HIDDEN))
+    }
+
+    static func mesmoArquivo(_ fd: Int32, _ url: URL) -> Bool {
+        var aberto = stat(), atual = stat()
+        return fstat(fd, &aberto) == 0 && lstat(url.path, &atual) == 0
+            && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino
+    }
+
+    /// Lixeira em série, com nova tentativa enquanto o arquivo continua no lugar. Num exFAT
+    /// recém-montado, duas idas simultâneas falharam uma vez em 20 rodadas (revisão do PR 23).
+    private static let filaDaLixeira = Mutex(())
+
+    static func paraLixeiraEmSerie(_ url: URL,
+                                   mandar: (URL) throws -> URL? = Disco.mandarParaLixeira) throws -> URL? {
+        try filaDaLixeira.withLock { _ throws -> URL? in
+            var tentativa = 1
+            while true {
+                do { return try mandar(url) } catch {
+                    // Só tenta de novo se nada saiu do lugar.
+                    guard tentativa < 3, !Recuperacao.ausente(url) else { throw error }
+                    tentativa += 1
+                    usleep(100_000)
+                }
+            }
+        }
+    }
+
+    static func mandarParaLixeira(_ url: URL) throws -> URL? {
+        var resultado: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &resultado)
+        return resultado as URL?
     }
 }

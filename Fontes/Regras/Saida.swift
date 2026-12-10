@@ -29,15 +29,21 @@ public enum NomesDeSaida {
 
     /// O primeiro nome livre: "foto.jpg", "foto 2.jpg", "foto 3.jpg".
     public static func livre(_ desejado: String, existentes: Set<String>) -> String {
-        let ocupados = Set(existentes.map { $0.lowercased() })
-        if !ocupados.contains(desejado.lowercased()) { return desejado }
+        let ocupados = Set(existentes.map(chave))
+        if !ocupados.contains(chave(desejado)) { return desejado }
         let (base, extensao) = separar(desejado)
         var n = 2
         while true {
             let candidato = extensao.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(extensao)"
-            if !ocupados.contains(candidato.lowercased()) { return candidato }
+            if !ocupados.contains(chave(candidato)) { return candidato }
             n += 1
         }
+    }
+
+    /// O nome como um volume sem distinção de caixa o compara. Subir e descer a caixa leva "Σ" e
+    /// "ς" a "σ", o que `lowercased` sozinho não faz. Dobrar a mais só deixa a escolha mais cautelosa.
+    public static func chave(_ nome: String) -> String {
+        nome.uppercased().lowercased()
     }
 
     /// Nome da pasta nova ao lado do lote: "Prontos", "Prontos 2"... ("Done" em inglês).
@@ -53,6 +59,6 @@ public enum NomesDeSaida {
 
     /// Se a saída ocupa o mesmo nome do original (só acontece quando o formato não muda).
     public static func mesmoNome(_ a: String, _ b: String) -> Bool {
-        a.lowercased() == b.lowercased()
+        chave(a) == chave(b)
     }
 }

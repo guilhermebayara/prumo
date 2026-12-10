@@ -31,6 +31,12 @@ public enum Entrada {
         return temAtributo || FileManager.default.fileExists(atPath: pasta.appendingPathComponent(arquivoDaMarca).path)
     }
 
+    static func arquivoRegular(_ url: URL) -> Bool {
+        let atual = URL(fileURLWithPath: url.path)
+        let tipo = try? atual.resourceValues(forKeys: [.isRegularFileKey, .isAliasFileKey, .isSymbolicLinkKey])
+        return tipo?.isRegularFile == true && tipo?.isAliasFile == false && tipo?.isSymbolicLink == false
+    }
+
     /// Abre as pastas soltas e devolve os arquivos, em ordem de nome.
     /// Dentro de uma pasta solta, as pastas de saída do Prumo ficam de fora, para que soltar a
     /// mesma pasta de novo não traga as saídas do lote anterior. Uma pasta de saída solta
@@ -40,9 +46,10 @@ public enum Entrada {
         let fm = FileManager.default
         for url in urls {
             guard !TipoDeArquivo.ehOcultoDoMac(url.lastPathComponent) else { continue }
-            let valores = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            let valores = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey])
+            guard valores?.isSymbolicLink == false, valores?.isAliasFile == false else { continue }
             guard valores?.isDirectory == true, valores?.isPackage != true else {
-                resultado.append(url)
+                if arquivoRegular(url) { resultado.append(url) }
                 continue
             }
             let enumerador = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
@@ -53,7 +60,7 @@ public enum Entrada {
                     if ehSaidaDoPrumo(item) { enumerador?.skipDescendants() }
                     continue
                 }
-                if tipo?.isRegularFile == true,
+                if tipo?.isRegularFile == true, arquivoRegular(item),
                    !TipoDeArquivo.ehOcultoDoMac(item.lastPathComponent),
                    item.pathComponents.allSatisfy({ !$0.hasPrefix(".prumo-") }) {
                     resultado.append(item)

@@ -21,6 +21,7 @@ private final class Mesa {
 
     var disco: Disco {
         var disco = Disco.real
+        disco.pastaDoDiario = pasta.appendingPathComponent("Diario", isDirectory: true)
         let lixeira = lixeira
         disco.paraLixeira = { url in
             let destino = lixeira.appendingPathComponent(url.lastPathComponent)
@@ -168,6 +169,7 @@ struct VideoTestes {
         #expect(m.nomes(m.lixeira) == ["IMG_0002.MOV"])
         #expect(gravado.saida.lastPathComponent == "IMG_0002.mp4")
         #expect(m.temporarios().isEmpty)
+        #expect(m.nomes(m.disco.pastaDoDiario).isEmpty)
     }
 
     @Test("Sobrescrever um MP4 troca no lugar, sem deixar temporário")
@@ -241,7 +243,7 @@ struct VideoTestes {
         for i in 1...3 {
             let url = try m.clipe("clipe\(i).mov", .iphone)
             let ficha = try Video.ficha(de: url)
-            tarefas.append(TarefaDoLote(id: UUID(), origem: url, bytes: ficha.bytes, acao: .converterVideo(ficha, telao)))
+            tarefas.append(TarefaDoLote(id: UUID(), origem: url, video: ficha, acao: .converterVideo(telao)))
         }
         let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
         var rodando = 0
@@ -358,5 +360,65 @@ struct VideoTestes {
         let depois = try Data(contentsOf: url)
         #expect(depois[40] == 0x5A)
         #expect(m.temporarios().isEmpty)
+    }
+
+    @Test("Pasta renomeada durante a conversão não guarda o parcial")
+    func pastaRenomeada() async throws {
+        let m = try Mesa()
+        let url = try m.clipe("longo.MOV", .iphone, segundos: 40)
+        let ficha = try Video.ficha(de: url)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let tarefa = Task.detached {
+            Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova, pastaNova: pasta)
+            }
+        }
+        try await Task.sleep(for: .milliseconds(800))
+        let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
+        try FileManager.default.moveItem(at: pasta, to: renomeada)
+        tarefa.cancel()
+        let resultado = await tarefa.value
+        #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        #expect(m.temporarios(renomeada).isEmpty)
+        #expect(m.nomes(renomeada).filter { !$0.hasPrefix(".") }.isEmpty)
+    }
+
+    @Test("Lixeira não ocupa o nome de um MP4 vizinho que já existe")
+    func vizinhoComOMesmoNome() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mov", .iphone)
+        let vizinho = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: vizinho)
+        let ficha = try Video.ficha(de: url)
+        let gravado = try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .lixeira, pastaNova: nil,
+                                                  disco: m.disco) { _ in }
+        #expect(gravado.saida.standardizedFileURL != vizinho.standardizedFileURL)
+        #expect(try Data(contentsOf: vizinho) == antes)
+        #expect(m.nomes(m.lixeira) == ["clipe.mov"])
+        #expect(m.temporarios().isEmpty)
+    }
+
+    @Test("Vídeo e cópia intacta que pedem o mesmo nome na pasta nova saem com nomes diferentes")
+    func colisaoNaPastaNova() async throws {
+        let m = try Mesa()
+        let pastaA = m.pasta.appendingPathComponent("A", isDirectory: true)
+        let pastaB = m.pasta.appendingPathComponent("B", isDirectory: true)
+        try FileManager.default.createDirectory(at: pastaA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: pastaB, withIntermediateDirectories: true)
+        let mov = try m.clipe("A/clipe.mov", .iphone)
+        let mp4 = try m.clipe("B/clipe.mp4", .h264)
+        let tarefas = [
+            TarefaDoLote(id: UUID(), origem: mov, video: try Video.ficha(de: mov), acao: .converterVideo(telao)),
+            TarefaDoLote(id: UUID(), origem: mp4, video: try Video.ficha(de: mp4), acao: .copiarIntacto),
+        ]
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        var saidas: [URL] = []
+        for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta).eventos {
+            if case .terminou(_, let resultado) = evento { saidas.append(try resultado.get().saida) }
+        }
+        #expect(saidas.count == 2)
+        #expect(Set(saidas.map(\.lastPathComponent)).count == 2)
+        #expect(m.nomes(pasta).filter { !$0.hasPrefix(".") }.count == 2)
+        #expect(m.temporarios(pasta).isEmpty)
     }
 }

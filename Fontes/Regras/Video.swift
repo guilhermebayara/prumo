@@ -58,6 +58,8 @@ public enum NomeDeCodec {
 }
 
 public struct FichaDeVideo: Sendable, Hashable, Codable {
+    /// O arquivo lido, como na imagem: a troca com o original só acontece se ele ainda for este.
+    public var versao: VersaoDoArquivo?
     public var codec: String
     public var largura: Int
     public var altura: Int

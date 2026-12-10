@@ -193,18 +193,18 @@
         }
       }
     },
-    "Esta receita só converte o que chega em HEIC.": {
+    "Esta receita só muda o formato de fotos HEIC.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This recipe only converts what arrives in HEIC."
+            "value": "Only HEIC photos change format with this recipe."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta receita só converte o que chega em HEIC."
+            "value": "Esta receita só muda o formato de fotos HEIC."
           }
         }
       }

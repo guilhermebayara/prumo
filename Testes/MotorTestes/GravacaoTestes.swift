@@ -1,6 +1,7 @@
 // O cuidado com os originais, testado em pastas temporárias de verdade (só no Mac: usa o ImageIO e
 // a Lixeira). Roda com `swift test --scratch-path build/pacote`.
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 @testable import Motor
@@ -14,7 +15,8 @@ private final class Bancada {
     private var naLixeira: [URL] = []
 
     init() throws {
-        pasta = FileManager.default.temporaryDirectory
+        let base = ProcessInfo.processInfo.environment["PRUMO_VOLUME_DE_TESTE"].map { URL(fileURLWithPath: $0) }
+        pasta = (base ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("prumo-testes-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
     }
@@ -302,6 +304,7 @@ private func discoDeTeste(_ b: Bancada) throws -> (disco: Disco, lixeira: URL) {
     let lixeira = b.pasta.appendingPathComponent("Lixeira de teste", isDirectory: true)
     try FileManager.default.createDirectory(at: lixeira, withIntermediateDirectories: true)
     var disco = Disco.real
+    disco.pastaDoDiario = b.pasta.appendingPathComponent("Diario")
     disco.paraLixeira = { url in
         let destino = lixeira.appendingPathComponent(url.lastPathComponent)
         try FileManager.default.moveItem(at: url, to: destino)
@@ -400,7 +403,12 @@ struct RevisaoDosOriginaisTestes {
                                    gravaveis: Imagem.gravaveis, disco: disco)
         }
         #expect(try conteudo(naLixeira) == antes)
+        let avisos = Recuperacao.reconciliar(em: disco.pastaDoDiario, idioma: .portugues)
+        let saida = b.pasta.appendingPathComponent("foto.jpg")
+        #expect(avisos.count == 1 && avisos[0].contains(saida.path))
+        #expect(try Imagem.ficha(de: saida).maiorLado == 200)
         #expect(temporarios(b.pasta).isEmpty)
+        #expect(Recuperacao.reconciliar(em: disco.pastaDoDiario, idioma: .portugues).isEmpty)
     }
 
     @Test("Sobrescrever: troca que falha e tira o original do lugar devolve o original")
@@ -512,5 +520,463 @@ struct RevisaoDosOriginaisTestes {
         #expect(prontos >= 1)
         #expect(prontos + cancelados == 6)
         #expect(b.nomes(em: pasta).count == prontos)
+    }
+}
+
+@Suite("Regressões do motor de lote")
+struct MotorDeLoteTestes {
+    @Test("Cada sucesso aponta para os pixels da sua origem", arguments: [Originais.pastaNova, .lixeira])
+    func homonimos(modo: Originais) async throws {
+        let b = try Bancada()
+        let pasta: URL?
+        let a: URL
+        if modo == .pastaNova {
+            pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+            try FileManager.default.createDirectory(at: b.pasta.appendingPathComponent("B"), withIntermediateDirectories: false)
+            a = try b.imagem("B/foto.jpg", largura: 300, altura: 600)
+        } else {
+            pasta = nil
+            a = try b.imagem("foto.png", tipo: .png, largura: 300, altura: 600)
+        }
+        let c = try b.imagem("foto.jpg", largura: 600, altura: 300)
+        let tarefas = try [a, c].map {
+            TarefaDoLote(id: UUID(), origem: $0, ficha: try Imagem.ficha(de: $0), acao: .converter(pequeno))
+        }
+        var destinos: Set<URL> = []
+        for await evento in Fila.rodar(tarefas, originais: modo, pastaNova: pasta, simultaneos: 2).eventos {
+            guard case let .terminou(id, resultado) = evento else { continue }
+            let gravado = try resultado.get()
+            if case let .naLixeira(url) = gravado.original { b.limparDepois(url) }
+            let entrega = try Imagem.ficha(de: gravado.saida)
+            #expect(entrega.largura == (id == tarefas[0].id ? 100 : 200))
+            if modo == .lixeira, id == tarefas[1].id { #expect(gravado.saida == c) }
+            destinos.insert(gravado.saida)
+        }
+        #expect(destinos.count == 2)
+        #expect(temporarios(pasta ?? b.pasta).isEmpty)
+    }
+
+    @Test("O nome do JPEG fica reservado enquanto o original está na Lixeira")
+    func duranteLixeira() throws {
+        let b = try Bancada()
+        let png = try b.imagem("foto.png", tipo: .png, largura: 300, altura: 600)
+        let jpg = try b.imagem("foto.jpg", largura: 600, altura: 300)
+        let ficha = try Imagem.ficha(de: png)
+        let (base, _) = try discoDeTeste(b)
+        var intercalado = base
+        intercalado.paraLixeira = { origem in
+            let guardado = try base.paraLixeira(origem)
+            let outra = try Gravacao.converter(png, ficha: ficha, ajustes: pequeno, originais: .lixeira,
+                                                pastaNova: nil, gravaveis: Imagem.gravaveis, disco: base)
+            #expect(outra.saida.lastPathComponent == "foto 2.jpg")
+            #expect(try Imagem.ficha(de: outra.saida).altura == 200)
+            return guardado
+        }
+        let propria = try Gravacao.converter(jpg, ficha: Imagem.ficha(de: jpg), ajustes: pequeno, originais: .lixeira,
+                                            pastaNova: nil, gravaveis: Imagem.gravaveis, disco: intercalado)
+        #expect(propria.saida == jpg)
+        #expect(try Imagem.ficha(de: jpg).largura == 200)
+    }
+
+    @Test("Uma segunda fila não troca a saída da primeira")
+    func duasTrocas() throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let ficha = try Imagem.ficha(de: url)
+        var disco = Disco.real
+        disco.trocar = { origem, novo in
+            #expect(throws: ErroDoPrumo.originalMudou) {
+                try Gravacao.converter(origem, ficha: ficha, ajustes: memorias, originais: .sobrescrever, pastaNova: nil)
+            }
+            return try Disco.real.trocar(origem, novo)
+        }
+        _ = try Gravacao.converter(url, ficha: ficha, ajustes: pequeno, originais: .sobrescrever, pastaNova: nil,
+                                   gravaveis: Imagem.gravaveis, disco: disco)
+        let publicada = try conteudo(url)
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converter(url, ficha: ficha, ajustes: memorias, originais: .sobrescrever, pastaNova: nil)
+        }
+        #expect(try conteudo(url) == publicada)
+        #expect(try Imagem.ficha(de: url).maiorLado == 200)
+    }
+
+    @Test("A publicação exclusiva preserva quem chegou depois da listagem")
+    func destinoReocupado() throws {
+        let b = try Bancada()
+        let temp = try b.imagem("temp.jpg")
+        let conteudoAnterior = Data("já estava aqui".utf8)
+        let saida = try Gravacao.moverParaNomeLivre(temp, pasta: b.pasta, nome: "foto.jpg") { de, para in
+            if para.lastPathComponent == "foto.jpg" { try conteudoAnterior.write(to: para, options: .withoutOverwriting) }
+            try Disco.real.mover(de, para)
+        }
+        #expect(saida.lastPathComponent == "foto 2.jpg")
+        #expect(try conteudo(b.pasta.appendingPathComponent("foto.jpg")) == conteudoAnterior)
+    }
+
+    @Test("Cópias intactas e conversões disputam os mesmos nomes")
+    func copiaComConversao() async throws {
+        let b = try Bancada()
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        var tarefas: [TarefaDoLote] = []
+        for i in 0..<16 {
+            let dir = b.pasta.appendingPathComponent("origem-\(i)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+            let url = try b.imagem("origem-\(i)/foto.jpg", largura: 400 + i)
+            tarefas.append(.init(id: UUID(), origem: url, ficha: try Imagem.ficha(de: url),
+                                 acao: i.isMultiple(of: 2) ? .copiarIntacto : .converter(pequeno)))
+        }
+        var urls: Set<URL> = []
+        for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta, simultaneos: 16).eventos {
+            guard case let .terminou(id, resultado) = evento else { continue }
+            let gravado = try resultado.get()
+            let tarefa = try #require(tarefas.first { $0.id == id })
+            if case .copiarIntacto = tarefa.acao {
+                #expect(try conteudo(gravado.saida) == conteudo(tarefa.origem))
+            } else {
+                #expect(try Imagem.ficha(de: gravado.saida).largura == 200)
+            }
+            urls.insert(gravado.saida)
+        }
+        #expect(urls.count == tarefas.count)
+        #expect(temporarios(pasta).isEmpty)
+    }
+
+    @Test("Remover no recorte de HEIC limpa o JPEG entregue")
+    func gpsNoLoteMisto() async throws {
+        let b = try Bancada()
+        let jpeg = try b.imagem("convidado.jpg")
+        var origens = [jpeg]
+        if Imagem.gravaveis.contains(.heic) { origens.append(try b.imagem("principal.heic", tipo: .heic)) }
+        var ajustes = CatalogoDeReceitas.heicParaJPEG.ajustes
+        ajustes.metadados = .remover
+        let tarefas = try origens.map { url in
+            let ficha = try Imagem.ficha(de: url)
+            #expect(ficha.temGPS)
+            let veredito = RaioX.avaliar(ficha, ajustes)
+            let acao: TarefaDoLote.Acao = veredito == .noPrumo ? .copiarIntacto : .converter(ajustes)
+            return TarefaDoLote(id: UUID(), origem: url, ficha: ficha, acao: acao)
+        }
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        var entregues = 0
+        for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta).eventos {
+            if case let .terminou(_, resultado) = evento {
+                let saida = try Imagem.ficha(de: resultado.get().saida)
+                #expect(saida.formato == .jpeg && !saida.temGPS)
+                entregues += 1
+            }
+        }
+        #expect(entregues == origens.count)
+    }
+
+    @Test("Uma troca depois do raio-x não leva as coordenadas da nova foto para Prontos")
+    func gpsDepoisDaLeitura() throws {
+        let b = try Bancada()
+        let url = b.pasta.appendingPathComponent("foto.png")
+        let limpos = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+        try limpos.write(to: url)
+        let ficha = try Imagem.ficha(de: url)
+        let ajustes = AjustesDeImagem(formato: .png, qualidade: 80, ladoMaximo: nil, metadados: .remover)
+        #expect(RaioX.avaliar(ficha, ajustes) == .noPrumo)
+        let outra = try b.imagem("com-gps.jpg")
+        try conteudo(outra).write(to: url, options: .atomic)
+        #expect(try Imagem.ficha(de: url).temGPS)
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        let tarefa = TarefaDoLote(id: UUID(), origem: url, ficha: ficha, acao: .copiarIntacto)
+        #expect(Fila.executar(tarefa, originais: .pastaNova, pastaNova: pasta) == .failure(.originalMudou))
+        #expect(b.nomes(em: pasta).isEmpty)
+    }
+
+    @Test("Uma versão substituída, mesmo de tamanho igual, invalida a cópia", arguments: [Originais.pastaNova, .lixeira])
+    func versaoNaCopia(modo: Originais) throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let ficha = try Imagem.ficha(de: url)
+        let tarefa = TarefaDoLote(id: UUID(), origem: url, ficha: ficha, acao: .copiarIntacto)
+        try conteudo(url).write(to: url, options: .atomic)
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        #expect(Fila.executar(tarefa, originais: modo, pastaNova: pasta) == .failure(.originalMudou))
+        #expect(b.nomes(em: pasta).isEmpty)
+    }
+
+    @Test("Uma troca falha com o original no temporário ou com o caminho reocupado", arguments: [true, false])
+    func localDeRecuperacao(reocupado: Bool) throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let ficha = try Imagem.ficha(de: url)
+        let original = try conteudo(url)
+        let fora = b.pasta.appendingPathComponent("deslocado.jpg")
+        var disco = Disco.real
+        disco.trocar = { origem, temp in
+            let deslocado = reocupado ? fora : temp
+            try FileManager.default.removeItem(at: temp)
+            try FileManager.default.moveItem(at: origem, to: deslocado)
+            if reocupado { try Data("ocupante".utf8).write(to: origem) }
+            throw NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                          userInfo: ["NSFileOriginalItemLocationKey": deslocado])
+        }
+        #expect(throws: reocupado ? ErroDoPrumo.originalForaDoLugar(fora.path) : .naoGravou) {
+            try Gravacao.converter(url, ficha: ficha, ajustes: pequeno, originais: .sobrescrever,
+                                   pastaNova: nil, gravaveis: Imagem.gravaveis, disco: disco)
+        }
+        #expect(try conteudo(reocupado ? fora : url) == original)
+        if reocupado { #expect(try conteudo(url) == Data("ocupante".utf8)) }
+    }
+
+    @Test("O descarte acompanha a pasta renomeada durante uma escrita curta")
+    func pastaRenomeada() throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        let movida = b.pasta.appendingPathComponent("renomeada")
+        var disco = Disco.real
+        disco.escrever = { dados, temp in
+            try dados.prefix(20).write(to: temp)
+            try FileManager.default.moveItem(at: pasta, to: movida)
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        #expect(throws: ErroDoPrumo.naoGravou) {
+            try Gravacao.converter(url, ficha: Imagem.ficha(de: url), ajustes: pequeno, originais: .pastaNova,
+                                   pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
+        }
+        #expect(temporarios(movida).isEmpty)
+    }
+
+    @Test("Links relativos e apelidos ficam fora da leitura e da cópia")
+    func atalhos() throws {
+        let b = try Bancada()
+        let fm = FileManager.default
+        let alvo = try b.imagem("alvo.jpg")
+        let antes = try conteudo(alvo)
+        let link = b.pasta.appendingPathComponent("link.jpg")
+        let apelido = b.pasta.appendingPathComponent("apelido.jpg")
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: alvo.lastPathComponent)
+        try URL.writeBookmarkData(alvo.bookmarkData(options: .suitableForBookmarkFile), to: apelido)
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        #expect(Entrada.expandir([link, apelido]).isEmpty)
+        #expect(Entrada.expandir([b.pasta]).map(\.lastPathComponent) == ["alvo.jpg"])
+        for atalho in [link, apelido] {
+            #expect(throws: ErroDoPrumo.naoAbriu) { try Gravacao.copiarIntacto(atalho, para: pasta) }
+        }
+        #expect(try conteudo(alvo) == antes)
+        #expect(b.nomes(em: pasta).isEmpty)
+    }
+
+    @Test("A cópia exclusiva toma o nome final e não cobre quem chegou antes")
+    func copiaExclusiva() throws {
+        let b = try Bancada()
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let primeiro = b.pasta.appendingPathComponent(".prumo-um.jpg")
+        let segundo = b.pasta.appendingPathComponent(".prumo-dois.jpg")
+        try Data("primeira saída".utf8).write(to: primeiro)
+        try Data("segunda saída".utf8).write(to: segundo)
+
+        try Disco.copiarComExclusividade(primeiro, para: destino)
+        #expect(try conteudo(destino) == Data("primeira saída".utf8))
+        #expect(try destino.resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
+        #expect(Recuperacao.ausente(primeiro))
+
+        #expect(throws: CocoaError.self) { try Disco.copiarComExclusividade(segundo, para: destino) }
+        #expect(try conteudo(destino) == Data("primeira saída".utf8))
+        #expect(try conteudo(segundo) == Data("segunda saída".utf8))
+    }
+
+    @Test("Duas grafias do mesmo arquivo não ganham duas reservas de escrita")
+    func reservaDeEscritaRespeitaACaixaDoVolume() throws {
+        // Caso da revisão do Codex no PR 23, item 1.
+        let b = try Bancada()
+        let url = try b.imagem("Σ.jpg")
+        let variante = b.pasta.appendingPathComponent("ς.jpg")
+        let ficha = try Imagem.ficha(de: url)
+        #expect(NomesDeSaida.livre("ς.jpg", existentes: ["Σ.jpg"]) == "ς 2.jpg")
+        guard let versao = VersaoDoArquivo(variante), versao == ficha.versao else { return }
+        let primeira = try Reservas.usar(url, ficha: ficha, escrita: true)
+        defer { Reservas.liberar(primeira) }
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            let segunda = try Reservas.usar(variante, ficha: ficha, escrita: true)
+            Reservas.liberar(segunda)
+        }
+        // Um link físico é outro nome para o mesmo arquivo: a identidade também segura.
+        let link = b.pasta.appendingPathComponent("outro.jpg")
+        guard (try? FileManager.default.linkItem(at: url, to: link)) != nil else { return } // exFAT não tem.
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            let terceira = try Reservas.usar(link, versao: try #require(VersaoDoArquivo(link)), escrita: true)
+            Reservas.liberar(terceira)
+        }
+    }
+
+    @Test("Erro devolvido depois de a troca acontecer não desfaz uma saída publicada", arguments: [Originais.lixeira, .pastaNova])
+    func erroDepoisDaPublicacao(modo: Originais) throws {
+        // Caso da revisão do Codex no PR 23, item 3: resposta ambígua de um volume de rede.
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let original = try conteudo(origem)
+        let (base, lixeira) = try discoDeTeste(b)
+        let pasta = try modo == .pastaNova ? Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues) : b.pasta
+        let destino = pasta.appendingPathComponent("foto.jpg")
+        var disco = base
+        disco.mover = { de, para in
+            try Disco.real.mover(de, para)
+            if para == destino { throw POSIXError(.ETIMEDOUT) }
+        }
+        let gravado = try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno,
+                                             originais: modo, pastaNova: pasta, gravaveis: Imagem.gravaveis, disco: disco)
+        #expect(gravado.saida == destino)
+        #expect(try Imagem.ficha(de: destino).maiorLado == 200)
+        #expect(temporarios(pasta).isEmpty)
+        if modo == .lixeira {
+            #expect(try conteudo(lixeira.appendingPathComponent("foto.png")) == original)
+            #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
+        } else {
+            #expect(try conteudo(origem) == original)
+        }
+    }
+
+    @Test("A Lixeira tenta de novo só enquanto o arquivo continua no lugar")
+    func lixeiraEmSerie() throws {
+        let b = try Bancada()
+        let url = try b.imagem("foto.jpg")
+        let fora = b.pasta.appendingPathComponent("fora.jpg")
+        final class Contador { var n = 0 }
+        let tentativas = Contador()
+        let resultado = try Disco.paraLixeiraEmSerie(url) { url in
+            tentativas.n += 1
+            if tentativas.n == 1 { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: url, to: fora)
+            return fora
+        }
+        #expect(resultado == fora)
+        #expect(tentativas.n == 2)
+
+        let outro = try b.imagem("outro.jpg")
+        tentativas.n = 0
+        #expect(throws: CocoaError.self) {
+            _ = try Disco.paraLixeiraEmSerie(outro) { url in
+                tentativas.n += 1
+                try FileManager.default.removeItem(at: url) // Saiu do lugar e ainda assim deu erro.
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+        #expect(tentativas.n == 1)
+    }
+
+    /// O que a queda deixou no nome final enquanto o original estava na Lixeira.
+    enum RestoNoDestino: String, CaseIterable { case vazio, parcial, alheio, maior }
+
+    @Test("Reabertura depois de uma queda no meio da cópia exclusiva", arguments: RestoNoDestino.allCases, [false, true])
+    func quedaDuranteCopia(resto: RestoNoDestino, mesmoNome: Bool) throws {
+        // mesmoNome cobre o item 5 da revisão do Codex no PR 23: foto.jpg continua foto.jpg.
+        let b = try Bancada()
+        let origem = try mesmoNome ? b.imagem("foto.jpg") : b.imagem("foto.png", tipo: .png)
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let (base, lixeira) = try discoDeTeste(b)
+        let antes = try conteudo(origem)
+        let ficha = try Imagem.ficha(de: origem)
+        let dados = try Imagem.codificar(origem, ficha: ficha, ajustes: pequeno, gravaveis: Imagem.gravaveis)
+        let temporario = b.pasta.appendingPathComponent(
+            NomesDeSaida.temporario(identificador: UUID().uuidString, extensao: "jpg"))
+        try dados.write(to: temporario, options: .withoutOverwriting)
+
+        // O mesmo registro que a gravação deixa antes de mandar o original para a Lixeira.
+        var registro = RegistroDaLixeira(origem: origem, versao: try #require(ficha.versao),
+                                         temporario: temporario, destino: destino,
+                                         assinatura: Data(SHA256.hash(data: dados)))
+        do {
+            // O diário solta o bloqueio ao sair deste trecho, como um processo que caiu.
+            let diario = try Recuperacao.Diario(em: base.pastaDoDiario)
+            try diario.salvar(registro)
+            registro.lixeira = try base.paraLixeira(origem)
+            try diario.salvar(registro)
+        }
+
+        let ocupante: Data
+        switch resto {
+        case .vazio: ocupante = Data()
+        case .parcial: ocupante = dados.prefix(dados.count / 2)
+        case .alheio: ocupante = Data(repeating: 7, count: dados.count / 2)
+        case .maior: ocupante = dados + Data("sobra".utf8)
+        }
+        try ocupante.write(to: destino, options: .withoutOverwriting)
+
+        let avisos = Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues)
+        #expect(avisos.count == 1)
+        #expect(try conteudo(lixeira.appendingPathComponent(origem.lastPathComponent)) == antes)
+        if resto == .vazio || resto == .parcial {
+            #expect(avisos.first?.contains("preservado") == true)
+            #expect(try conteudo(destino) == dados)
+            #expect(temporarios(b.pasta).isEmpty)
+            #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
+        } else {
+            // Sem ser o começo dos bytes conferidos, nada no destino é desta publicação.
+            #expect(avisos.first?.contains("pendente") == true)
+            #expect(try conteudo(destino) == ocupante)
+            #expect(try conteudo(temporario) == dados)
+        }
+    }
+
+    @Test("Reabertura depois da remoção e antes do retorno da Lixeira", arguments: [true, false])
+    func quedaDuranteLixeira(destinoOcupado: Bool) throws {
+        let b = try Bancada()
+        let origem = try b.imagem("foto.png", tipo: .png)
+        let destino = b.pasta.appendingPathComponent("foto.jpg")
+        let (base, lixeira) = try discoDeTeste(b)
+        let antes = try conteudo(origem)
+        var disco = base
+        disco.paraLixeira = { url in
+            _ = try base.paraLixeira(url)
+            throw FalhaDeTeste() // O sistema moveu a entrada e não devolveu a URL.
+        }
+        do {
+            _ = try Gravacao.converter(origem, ficha: Imagem.ficha(de: origem), ajustes: pequeno,
+                                       originais: .lixeira, pastaNova: nil, gravaveis: Imagem.gravaveis, disco: disco)
+            Issue.record("A troca deveria ter sido interrompida")
+        } catch ErroDoPrumo.trocaIncerta { }
+        let vizinho = Data("ocupante".utf8)
+        if destinoOcupado { try vizinho.write(to: destino, options: .withoutOverwriting) }
+        let avisos = Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues)
+        #expect(avisos.count == 1)
+        #expect(try conteudo(lixeira.appendingPathComponent("foto.png")) == antes)
+        if destinoOcupado {
+            #expect(avisos[0].contains("pendente"))
+            #expect(try conteudo(destino) == vizinho)
+            #expect(temporarios(b.pasta).count == 1)
+            try FileManager.default.removeItem(at: destino)
+            #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).count == 1)
+        }
+        #expect(try Imagem.ficha(de: destino).maiorLado == 200)
+        #expect(temporarios(b.pasta).isEmpty)
+        #expect(Recuperacao.reconciliar(em: base.pastaDoDiario, idioma: .portugues).isEmpty)
+    }
+
+    @Test("A tarefa 37 falha e a fila entrega os 200 IDs uma vez")
+    func falhaEntreDuzentas() async throws {
+        let b = try Bancada()
+        let modelo = try b.imagem("modelo.jpg")
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        var tarefas: [TarefaDoLote] = []
+        for i in 1...200 {
+            let url = b.pasta.appendingPathComponent("foto-\(i).jpg")
+            try FileManager.default.copyItem(at: modelo, to: url)
+            let ficha = try Imagem.ficha(de: url)
+            tarefas.append(.init(id: UUID(), origem: url, ficha: ficha, acao: .converter(pequeno)))
+            if i == 37 { try FileManager.default.removeItem(at: url) }
+        }
+        var fins: [UUID: Int] = [:]
+        var falhas: Set<UUID> = []
+        for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta).eventos {
+            if case let .terminou(id, resultado) = evento {
+                fins[id, default: 0] += 1
+                if case .failure(let erro) = resultado {
+                    falhas.insert(id)
+                    if id != tarefas[36].id {
+                        let nome = tarefas.first { $0.id == id }?.origem.lastPathComponent ?? id.uuidString
+                        Issue.record("Falha inesperada em \(nome): \(erro).")
+                    }
+                }
+            }
+        }
+        #expect(fins == Dictionary(uniqueKeysWithValues: tarefas.map { ($0.id, 1) }))
+        #expect(falhas == [tarefas[36].id])
+        #expect(b.nomes(em: pasta).filter { $0.hasSuffix(".jpg") }.count == 199)
     }
 }

@@ -24,7 +24,7 @@ public struct AjustesDeImagem: Sendable, Codable, Hashable {
     /// Maior lado em pixels. Sem limite, mantém o tamanho.
     public var ladoMaximo: Int?
     public var metadados: Metadados
-    /// Receita que só mexe no que chega em HEIC (HEIC para JPEG); o resto segue intacto.
+    /// Nesta receita a mudança de formato se aplica apenas a origens HEIC.
     public var soHEIC: Bool
 
     public init(formato: FormatoDeImagem?, qualidade: Int, ladoMaximo: Int?, metadados: Metadados, soHEIC: Bool = false) {
@@ -40,7 +40,7 @@ public struct AjustesDeImagem: Sendable, Codable, Hashable {
 
     /// O formato em que um arquivo sai.
     public func formatoDeSaida(para origem: FormatoDeImagem) -> FormatoDeImagem {
-        if soHEIC && origem != .heic { return origem }
+        if soHEIC { return origem == .heic ? formato ?? .jpeg : origem }
         return formato ?? origem
     }
 

@@ -8,7 +8,7 @@ public enum Video {
     /// Lê a ficha pelo ffprobe.
     public static func ficha(de url: URL) throws(ErroDoPrumo) -> FichaDeVideo {
         guard let ffprobe = Ferramentas.ffprobe else { throw .semFFmpeg }
-        let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        guard Entrada.arquivoRegular(url), let versao = VersaoDoArquivo(url) else { throw .naoAbriu }
         let resultado: Processo.Resultado
         do {
             resultado = try Processo.rodar(ffprobe, ["-v", "error", "-print_format", "json",
@@ -16,8 +16,10 @@ public enum Video {
         } catch {
             throw .naoAbriu
         }
-        guard resultado.status == 0, let ficha = FichaDeVideo.doFFprobe(resultado.saida, bytes: bytes)
+        guard resultado.status == 0, var ficha = FichaDeVideo.doFFprobe(resultado.saida, bytes: versao.bytes)
         else { throw .naoAbriu }
+        guard VersaoDoArquivo(url) == versao else { throw .originalMudou }
+        ficha.versao = versao
         return ficha
     }
 

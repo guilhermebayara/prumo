@@ -10,32 +10,33 @@ public struct TarefaDoLote: Sendable, Identifiable {
         /// Converte com os ajustes do lote.
         case converter(AjustesDeImagem)
         /// Converte um vídeo pelo perfil de tela.
-        case converterVideo(FichaDeVideo, AjustesDeVideo)
+        case converterVideo(AjustesDeVideo)
         /// Arquivo no prumo: copia para a pasta nova, quando há uma.
         case copiarIntacto
     }
 
     public let id: UUID
     public let origem: URL
-    /// A ficha da imagem; vídeo leva a sua na ação.
+    /// A ficha do arquivo lido: uma das duas existe.
     public let ficha: FichaDeImagem?
-    public let bytes: Int64
+    public let video: FichaDeVideo?
     public let acao: Acao
+
+    public var bytes: Int64 { ficha?.bytes ?? video?.bytes ?? 0 }
 
     public init(id: UUID, origem: URL, ficha: FichaDeImagem, acao: Acao) {
         self.id = id
         self.origem = origem
         self.ficha = ficha
-        bytes = ficha.bytes
+        video = nil
         self.acao = acao
     }
 
-    /// Tarefa de vídeo, ou de qualquer arquivo copiado intacto.
-    public init(id: UUID, origem: URL, bytes: Int64, acao: Acao) {
+    public init(id: UUID, origem: URL, video: FichaDeVideo, acao: Acao) {
         self.id = id
         self.origem = origem
         ficha = nil
-        self.bytes = bytes
+        self.video = video
         self.acao = acao
     }
 
@@ -122,18 +123,21 @@ public enum Fila {
                 try Gravacao.converter(tarefa.origem, ficha: ficha, ajustes: ajustes,
                                        originais: originais, pastaNova: pastaNova)
             }
-        case .converterVideo(let ficha, let ajustes):
+        case .converterVideo(let ajustes):
+            guard let ficha = tarefa.video else { return .failure(.naoAbriu) }
             return Result { () throws(ErroDoPrumo) -> Gravado in
                 try Gravacao.converterVideo(tarefa.origem, ficha: ficha, ajustes: ajustes,
                                             originais: originais, pastaNova: pastaNova, progresso: progresso)
             }
         case .copiarIntacto:
-            guard originais == .pastaNova, let pastaNova else {
-                return .success(Gravado(saida: tarefa.origem, bytes: tarefa.bytes, original: .intacto))
-            }
             return Result { () throws(ErroDoPrumo) -> Gravado in
-                let copia = try Gravacao.copiarIntacto(tarefa.origem, para: pastaNova)
-                return Gravado(saida: copia, bytes: tarefa.bytes, original: .intacto)
+                if originais == .pastaNova && pastaNova == nil { throw .naoGravou }
+                let destino = originais == .pastaNova ? pastaNova : nil
+                if let video = tarefa.video {
+                    return try Gravacao.entregarIntacto(tarefa.origem, video: video, para: destino)
+                }
+                guard let ficha = tarefa.ficha else { throw .naoAbriu }
+                return try Gravacao.entregarIntacto(tarefa.origem, ficha: ficha, para: destino)
             }
         }
     }
