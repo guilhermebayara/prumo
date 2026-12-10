@@ -557,7 +557,7 @@ struct VideoTestes {
         let ficha = try Video.ficha(de: url)
         let pasta = originais == .pastaNova ? try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues) : nil
         let zerou = Sinal()
-        func zerar(_ arquivo: URL) {
+        let zerar: @Sendable (URL) -> Void = { arquivo in
             guard arquivo.lastPathComponent.hasPrefix(".prumo-"),
                   !zerou.valor.exchange(true, ordering: .acquiringAndReleasing) else { return }
             try? FileHandle(forWritingTo: arquivo).truncate(atOffset: 0)
