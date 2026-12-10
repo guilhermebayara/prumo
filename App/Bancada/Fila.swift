@@ -14,7 +14,9 @@ struct FilaDoLote: View {
             default: false
             }
         }.count
-        let intactos = lote.arquivos.count - lote.paraConverter.count
+        // Só os que entraram na fila sem conversão, copiados como estão; os de outro tipo, que o
+        // raio-x deixou de fora, não contam.
+        let intactos = naFila.filter { !lote.convertidos.contains($0.id) }.count
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(Textos.convertendo(feitos: feitos, total: naFila.count, .doApp))
