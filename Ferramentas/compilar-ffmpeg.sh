@@ -12,7 +12,7 @@ set -euo pipefail
 
 VERSAO="9.1"
 # Conferido na primeira compilação, contra a assinatura publicada em ffmpeg.org.
-SHA256=""
+SHA256="1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
 
 raiz="${0:A:h:h}"
 destino="$raiz/Ferramentas/bin"
