@@ -431,6 +431,8 @@ public enum Gravacao {
             let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent,
                                                conferir: { Recuperacao.assinatura($0) == assinatura })
             return Gravado(saida: saida, bytes: ficha.bytes, original: .intacto)
+        } catch let erro as ErroDoPrumo {
+            throw erro
         } catch { throw .naoGravou }
     }
 
@@ -456,6 +458,8 @@ public enum Gravacao {
             let saida = try moverParaNomeLivre(temp, pasta: pasta, nome: origem.lastPathComponent,
                                                conferir: { Recuperacao.assinatura($0) == assinatura })
             return Gravado(saida: saida, bytes: ficha.bytes, original: .intacto)
+        } catch let erro as ErroDoPrumo {
+            throw erro
         } catch { throw .naoGravou }
     }
 
@@ -475,8 +479,12 @@ public enum Gravacao {
             } catch {
                 // Erro depois da troca concluída (volume de rede): o arquivo já está no destino.
                 if let conferir, let antes, Recuperacao.ausente(arquivo),
-                   VersaoDoArquivo(destino).map({ $0.volume == antes.volume && $0.inode == antes.inode }) == true,
-                   conferir(destino) { return destino }
+                   VersaoDoArquivo(destino).map({ $0.volume == antes.volume && $0.inode == antes.inode }) == true {
+                    if conferir(destino) { return destino }
+                    // Publicou, mas os bytes já não são os conferidos: nada é apagado, e o erro
+                    // diz onde a saída ficou.
+                    throw ErroDoPrumo.saidaNaoConfere(destino.path)
+                }
                 throw error
             }
         }

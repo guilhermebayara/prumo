@@ -607,4 +607,28 @@ struct VideoTestes {
             #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
         }
     }
+
+    @Test("Rename que publica a saída zerada e devolve erro aponta o arquivo")
+    func renameQuePublicaEDevolveErro() throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        var disco = m.disco
+        disco.mover = { de, para in
+            try? FileHandle(forWritingTo: de).truncate(atOffset: 0)
+            try Disco.real.mover(de, para)
+            throw POSIXError(.ETIMEDOUT)
+        }
+        do {
+            _ = try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova, pastaNova: pasta,
+                                            disco: disco) { _ in }
+            Issue.record("a conversão devia falhar")
+        } catch {
+            guard case .saidaNaoConfere(let saida) = error else { Issue.record("erro \(error)"); return }
+            #expect(FileManager.default.fileExists(atPath: saida))
+        }
+        #expect(try Data(contentsOf: url) == antes)
+    }
 }
