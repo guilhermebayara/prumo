@@ -79,6 +79,11 @@ private final class Mesa {
     func temporarios(_ url: URL? = nil) -> [String] { nomes(url).filter { $0.hasPrefix(".prumo-") } }
 }
 
+/// Um aviso entre a tarefa e o teste.
+private final class Sinal: Sendable {
+    let valor = Atomic(false)
+}
+
 private let telao = CatalogoDeReceitas.telaoH264.video!
 private let mpeg4 = CatalogoDeReceitas.telaoMPEG4.video!
 
@@ -372,18 +377,18 @@ struct VideoTestes {
         let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
         // A pasta muda de nome no primeiro aviso de progresso, quando o parcial já existe; o Parar
         // vem logo depois, com a conversão ainda no meio.
-        let renomeou = Atomic(false)
+        let renomeou = Sinal()
         let tarefa = Task.detached {
             Result { () throws(ErroDoPrumo) -> Gravado in
                 try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .pastaNova,
                                             pastaNova: pasta) { _ in
-                    guard !renomeou.load(ordering: .acquiring) else { return }
+                    guard !renomeou.valor.load(ordering: .acquiring) else { return }
                     try? FileManager.default.moveItem(at: pasta, to: renomeada)
-                    renomeou.store(true, ordering: .releasing)
+                    renomeou.valor.store(true, ordering: .releasing)
                 }
             }
         }
-        while !renomeou.load(ordering: .acquiring) { try await Task.sleep(for: .milliseconds(10)) }
+        while !renomeou.valor.load(ordering: .acquiring) { try await Task.sleep(for: .milliseconds(10)) }
         tarefa.cancel()
         let resultado = await tarefa.value
         #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
