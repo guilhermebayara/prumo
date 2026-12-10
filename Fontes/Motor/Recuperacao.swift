@@ -121,46 +121,86 @@ public enum Recuperacao {
         return r.destino
     }
 
-    /// SHA-256 de um arquivo regular, sem seguir link.
+    /// SHA-256 de um arquivo regular, sem seguir link. Lê em blocos: um vídeo pode ter gigas.
     static func assinatura(_ url: URL) -> Data? {
-        guard VersaoDoArquivo(url) != nil, let dados = try? Data(contentsOf: url, options: .uncached) else { return nil }
-        return Data(SHA256.hash(data: dados))
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return assinatura(fd, ate: Int64(info.st_size))
+    }
+
+    private static let bloco = 4 << 20
+
+    /// SHA-256 dos primeiros `tamanho` bytes do descritor, lidos por posição.
+    private static func assinatura(_ fd: Int32, ate tamanho: Int64) -> Data? {
+        var hash = SHA256()
+        var buffer = [UInt8](repeating: 0, count: bloco)
+        var posicao: Int64 = 0
+        while posicao < tamanho {
+            let pedir = Int(min(Int64(bloco), tamanho - posicao))
+            let n = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress, pedir, off_t(posicao)) }
+            guard n == pedir else { return nil }
+            buffer.withUnsafeBytes { hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0.prefix(n))) }
+            posicao += Int64(n)
+        }
+        return Data(hash.finalize())
     }
 
     /// Termina uma cópia exclusiva interrompida. Só age quando o destino é um arquivo regular
     /// menor que o temporário e cujos bytes são exatamente o começo dele. Lê, escreve e confere
-    /// pelo mesmo descritor, então nada alcança outro arquivo que tome o nome no meio.
+    /// pelo mesmo descritor, então nada alcança outro arquivo que tome o nome no meio. Anda em
+    /// blocos, para caber um vídeo grande.
     static func completar(_ destino: URL, com temporario: URL, assinatura: Data) throws -> Bool {
-        let dados = try Data(contentsOf: temporario, options: .uncached)
-        guard Data(SHA256.hash(data: dados)) == assinatura else { return false }
+        let entrada = open(temporario.path, O_RDONLY | O_NOFOLLOW)
+        guard entrada >= 0 else { return false }
+        defer { close(entrada) }
+        var deEntrada = stat()
+        guard fstat(entrada, &deEntrada) == 0, deEntrada.st_mode & S_IFMT == S_IFREG,
+              Self.assinatura(entrada, ate: Int64(deEntrada.st_size)) == assinatura else { return false }
+        let total = Int64(deEntrada.st_size)
+
         let fd = open(destino.path, O_RDWR | O_NOFOLLOW)
         guard fd >= 0 else { return false }
         defer { close(fd) }
         var info = stat()
         // Um arquivo vazio não diz de quem é: fica como pendência, para a pessoa decidir.
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
-              info.st_size < off_t(dados.count),
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, Int64(info.st_size) < total,
               Disco.mesmoArquivo(fd, destino) else { return false }
-        let tamanho = Int(info.st_size)
-        guard ler(fd, tamanho) == dados.prefix(tamanho) else { return false }
+        let tamanho = Int64(info.st_size)
+        guard iguais(fd, entrada, ate: tamanho) else { return false }
 
-        let resto = dados.dropFirst(tamanho)
-        let escritos = resto.withUnsafeBytes { pwrite(fd, $0.baseAddress, $0.count, off_t(tamanho)) }
-        Disco.mostrar(fd)
-        guard escritos == resto.count, fsync(fd) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        var buffer = [UInt8](repeating: 0, count: bloco)
+        var posicao = tamanho
+        while posicao < total {
+            let pedir = Int(min(Int64(bloco), total - posicao))
+            let lidos = buffer.withUnsafeMutableBytes { pread(entrada, $0.baseAddress, pedir, off_t(posicao)) }
+            guard lidos == pedir else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let escritos = buffer.withUnsafeBytes { pwrite(fd, $0.baseAddress, pedir, off_t(posicao)) }
+            guard escritos == pedir else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            posicao += Int64(pedir)
         }
-        guard ler(fd, dados.count) == dados, Disco.mesmoArquivo(fd, destino) else {
+        Disco.mostrar(fd)
+        guard fsync(fd) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard Self.assinatura(fd, ate: total) == assinatura, Disco.mesmoArquivo(fd, destino) else {
             throw ErroDoPrumo.conferenciaFalhou
         }
         return true
     }
 
-    private static func ler(_ fd: Int32, _ tamanho: Int) -> Data? {
-        guard tamanho > 0 else { return Data() }
-        var lido = Data(count: tamanho)
-        let n = lido.withUnsafeMutableBytes { pread(fd, $0.baseAddress, tamanho, 0) }
-        return n == tamanho ? lido : nil
+    /// Os primeiros `tamanho` bytes dos dois descritores são os mesmos.
+    private static func iguais(_ a: Int32, _ b: Int32, ate tamanho: Int64) -> Bool {
+        var x = [UInt8](repeating: 0, count: bloco), y = [UInt8](repeating: 0, count: bloco)
+        var posicao: Int64 = 0
+        while posicao < tamanho {
+            let pedir = Int(min(Int64(bloco), tamanho - posicao))
+            let na = x.withUnsafeMutableBytes { pread(a, $0.baseAddress, pedir, off_t(posicao)) }
+            let nb = y.withUnsafeMutableBytes { pread(b, $0.baseAddress, pedir, off_t(posicao)) }
+            guard na == pedir, nb == pedir, x.prefix(pedir) == y.prefix(pedir) else { return false }
+            posicao += Int64(pedir)
+        }
+        return true
     }
 
     static func ausente(_ url: URL) -> Bool {

@@ -15,6 +15,8 @@ struct PainelDoRecorte: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if lote.ambiente == .comprimir {
                         secoesDoComprimir(mexidos)
+                    } else if let video = lote.ajustesDeVideo {
+                        secaoDoVideo(video, mexidos)
                     } else {
                         secoesDoConverter(mexidos)
                     }
@@ -131,6 +133,33 @@ struct PainelDoRecorte: View {
             .disabled(!(lote.ajustes.formato?.comPerda ?? true))
         }
         secaoDosMetadados(mexidos)
+    }
+
+    private func secaoDoVideo(_ video: AjustesDeVideo, _ mexidos: Set<CampoDosAjustes>) -> some View {
+        SecaoDoPainel(titulo: RotuloDoRecorte.video.texto(.doApp), mexido: mexidos.contains(.codecDoVideo)) {
+            Segmentado(opcoes: CodecDeVideo.allCases.map { ($0, $0.nome) }, escolha: codecDoVideo, larguraTotal: true)
+            Explicacao(texto: RotuloDoRecorte.explicaVideo(video, .doApp))
+            HStack(spacing: 8) {
+                Text(verbatim: RotuloDoRecorte.qualidade.texto(.doApp)).foregroundStyle(Cores.tintaSecundaria)
+                if mexidos.contains(.qualidadeDoVideo) { PontoDeLatao() }
+                Spacer()
+                Slider(value: qualidadeDoVideo, in: 50...100, step: 1)
+                    .frame(width: 110)
+                    .tint(Cores.latao)
+                Text(verbatim: "\(video.qualidade)")
+                    .font(Tipos.mono(11))
+                    .frame(width: 24, alignment: .trailing)
+            }
+        }
+    }
+
+    private var codecDoVideo: Binding<CodecDeVideo> {
+        Binding(get: { lote.ajustesDeVideo?.codec ?? .h264 }, set: { lote.ajustesDeVideo?.codec = $0 })
+    }
+
+    private var qualidadeDoVideo: Binding<Double> {
+        Binding(get: { Double(lote.ajustesDeVideo?.qualidade ?? 70) },
+                set: { lote.ajustesDeVideo?.qualidade = Int($0.rounded()) })
     }
 
     private func secaoDosMetadados(_ mexidos: Set<CampoDosAjustes>) -> some View {

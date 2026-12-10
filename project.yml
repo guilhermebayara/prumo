@@ -35,6 +35,21 @@ targets:
       - path: App/Recursos/Prumo.icon
         type: file
         buildPhase: resources
+      # ffmpeg e ffprobe LGPL, compilados por Ferramentas/compilar-ffmpeg.sh, ao lado do
+      # executável (Contents/MacOS) e assinados na cópia. A licença vai em Resources. Sem eles
+      # o xcodegen para: um projeto gerado sem os arquivos ficaria sem a fase de cópia.
+      - path: Ferramentas/bin/ffmpeg
+        buildPhase:
+          copyFiles:
+            destination: executables
+        attributes: [CodeSignOnCopy]
+      - path: Ferramentas/bin/ffprobe
+        buildPhase:
+          copyFiles:
+            destination: executables
+        attributes: [CodeSignOnCopy]
+      - path: Ferramentas/bin/LICENCA-FFMPEG.txt
+        buildPhase: resources
     dependencies:
       - package: PrumoModulos
         products: [Regras, Motor]
@@ -60,13 +75,74 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.image]
+          - CFBundleTypeName: Movie
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
           - CFBundleTypeName: Folder
             CFBundleTypeRole: Viewer
             LSHandlerRank: None
             LSItemContentTypes: [public.folder]
     # Os dois idiomas precisam sair no app: sem pt-BR.lproj, o sistema abre em inglês mesmo num
     # Mac em português (PR 10 do Review). O build falha se faltar um deles.
+    preBuildScripts:
+      - name: Conferir ffmpeg
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Ferramentas/bin/ffmpeg
+          - $(SRCROOT)/Ferramentas/bin/ffprobe
+        script: |
+          for ferramenta in ffmpeg ffprobe; do
+            if [ ! -x "$SRCROOT/Ferramentas/bin/$ferramenta" ]; then
+              echo "error: falta Ferramentas/bin/$ferramenta. Rode Ferramentas/compilar-ffmpeg.sh uma vez."
+              exit 1
+            fi
+          done
     postBuildScripts:
+      # O app que sai do build tem que levar as ferramentas e a licença de verdade, conferidas no
+      # produto final e não na pasta de origem.
+      - name: Conferir ffmpeg no app
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ffmpeg
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ffprobe
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LICENCA-FFMPEG.txt
+        script: |
+          app="$TARGET_BUILD_DIR"
+          for ferramenta in ffmpeg ffprobe; do
+            if [ ! -x "$app/$EXECUTABLE_FOLDER_PATH/$ferramenta" ]; then
+              echo "error: o app saiu sem $ferramenta em Contents/MacOS. Rode Ferramentas/compilar-ffmpeg.sh e xcodegen de novo."
+              exit 1
+            fi
+          done
+          licenca="$app/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENCA-FFMPEG.txt"
+          if ! grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$licenca" 2>/dev/null; then
+            echo "error: o app saiu sem a licença do ffmpeg."
+            exit 1
+          fi
+          referencia=""
+          for ferramenta in ffmpeg ffprobe; do
+            if ! config="$("$app/$EXECUTABLE_FOLDER_PATH/$ferramenta" -hide_banner -buildconf 2>/dev/null)"; then
+              echo "error: o $ferramenta do app não roda."
+              exit 1
+            fi
+            # Só as opções de configuração: o ffmpeg 9.1 ainda escreve "Exiting with exit code 0" no fim.
+            config="$(printf '%s\n' "$config" | grep -E -- '^[[:space:]]*--' || true)"
+            if [ -z "$config" ]; then
+              echo "error: o $ferramenta do app não mostra a configuração."
+              exit 1
+            fi
+            if printf '%s\n' "$config" | grep -Eq -- '--enable-(gpl|nonfree|version3)'; then
+              echo "error: o $ferramenta do app tem GPL, LGPL 3 ou nonfree."
+              exit 1
+            fi
+            if [ -z "$referencia" ]; then
+              referencia="$config"
+            elif [ "$config" != "$referencia" ]; then
+              echo "error: o ffmpeg e o ffprobe do app vêm de compilações diferentes."
+              exit 1
+            fi
+          done
       - name: Conferir idiomas
         basedOnDependencyAnalysis: false
         inputFiles:

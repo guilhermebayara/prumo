@@ -19,3 +19,6 @@ Prumo.xcodeproj/
 
 # Gerado pelo XcodeGen a partir do project.yml (info.properties).
 App/Info.plist
+
+# ffmpeg compilado por Ferramentas/compilar-ffmpeg.sh.
+Ferramentas/bin/

@@ -83,7 +83,7 @@ struct ColisaoParalelaTestes {
                 grupo.addTask {
                     await largada.aguardar()
                     let resultado = Result { () throws(ErroDoPrumo) -> Gravado in
-                        try Gravacao.converter(tarefa.origem, ficha: tarefa.ficha, ajustes: ajustes,
+                        try Gravacao.converter(tarefa.origem, ficha: tarefa.ficha!, ajustes: ajustes,
                                                originais: .pastaNova, pastaNova: pasta)
                     }
                     return (tarefa.id, resultado)
@@ -107,7 +107,8 @@ struct ColisaoParalelaTestes {
         let bancada = try Bancada()
         let copia = try bancada.tarefa("IMG_1.jpg", tipo: .jpeg, largura: 200, altura: 100, acao: .copiarIntacto)
         let conversao = try bancada.tarefa("IMG_1.png", tipo: .png, altura: 120)
-        #expect(RaioX.avaliar(copia.ficha, ajustes) == .noPrumo)
+        let fichaDaCopia = try #require(copia.ficha)
+        #expect(RaioX.avaliar(fichaDaCopia, ajustes) == .noPrumo)
         let bytes = try Data(contentsOf: copia.origem)
         let pasta = try Gravacao.criarPastaNova(em: bancada.pasta, idioma: .portugues)
 
@@ -230,7 +231,8 @@ private func conferirSaidas(_ gravados: [UUID: Gravado], do lote: [TarefaDoLote]
         let ficha = try Imagem.ficha(de: gravado.saida)
         #expect(ficha.formato == .jpeg)
         #expect(ficha.largura == 200)
-        let alturaEsperada = tarefa.ficha.altura * 200 / tarefa.ficha.largura
+        let lida = try #require(tarefa.ficha)
+        let alturaEsperada = lida.altura * 200 / lida.largura
         #expect(ficha.altura == alturaEsperada, "Saída de \(tarefa.origem.lastPathComponent)")
     }
 }

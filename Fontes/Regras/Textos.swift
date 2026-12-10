@@ -93,12 +93,17 @@ public enum Textos {
     }
 
     /// Sugestão de receita depois do raio-x.
-    public static func sugestao(fotos: Int, heic: Int, ultima: Receita?, _ idioma: Idioma) -> String {
-        var frase = fotos == 1
-            ? idioma.texto("1 foto", "1 photo")
-            : idioma.texto("\(fotos) fotos", "\(fotos) photos")
-        if heic > 0 { frase += idioma.texto(", \(heic) em HEIC", ", \(heic) in HEIC") }
-        frase += "."
+    public static func sugestao(fotos: Int, heic: Int, videos: Int = 0, ultima: Receita?, _ idioma: Idioma) -> String {
+        var partes: [String] = []
+        if fotos > 0 || videos == 0 {
+            var foto = fotos == 1 ? idioma.texto("1 foto", "1 photo") : idioma.texto("\(fotos) fotos", "\(fotos) photos")
+            if heic > 0 { foto += idioma.texto(", \(heic) em HEIC", ", \(heic) in HEIC") }
+            partes.append(foto)
+        }
+        if videos > 0 {
+            partes.append(videos == 1 ? idioma.texto("1 vídeo", "1 video") : idioma.texto("\(videos) vídeos", "\(videos) videos"))
+        }
+        var frase = partes.joined(separator: idioma.texto(" e ", " and ")) + "."
         if let ultima {
             frase += idioma.texto(" No último lote você usou ", " Last batch you used ") + ultima.nome(idioma) + "."
         }
@@ -106,8 +111,13 @@ public enum Textos {
     }
 
     /// Receita sugerida: a do último lote; sem ela, HEIC para JPEG quando há HEIC, e Memórias no resto.
-    public static func receitaSugerida(heic: Int, ultima: Receita?) -> Receita {
-        if let ultima { return ultima }
+    /// Com mais vídeo que foto, o perfil de telão em H.264 (ou a última receita, se for de vídeo).
+    public static func receitaSugerida(heic: Int, fotos: Int = 0, videos: Int = 0, ultima: Receita?) -> Receita {
+        if videos > fotos {
+            if let ultima, ultima.video != nil { return ultima }
+            return CatalogoDeReceitas.telaoH264
+        }
+        if let ultima, ultima.video == nil || fotos == 0 { return ultima }
         return heic > 0 ? CatalogoDeReceitas.heicParaJPEG : CatalogoDeReceitas.memorias
     }
 
@@ -140,8 +150,15 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
     /// A troca falhou e o original não voltou ao lugar; o texto diz onde ele está.
     case trocaIncerta(String, String)
     case originalForaDoLugar(String)
+    /// A saída publicada na pasta nova não tem o tamanho conferido. O original não mudou, e nada
+    /// foi apagado, porque o nome pode já ser de outro app.
+    case saidaNaoConfere(String)
     case semSuporte(FormatoDeImagem)
     case cancelado
+    /// A pessoa parou a fila no meio de um vídeo: a saída parcial foi descartada.
+    case paradoNoMeio
+    /// O ffmpeg não está dentro do app.
+    case semFFmpeg
     case outro(String)
 
     public func texto(_ idioma: Idioma) -> String {
@@ -153,8 +170,11 @@ public enum ErroDoPrumo: Error, Sendable, Hashable {
         case .originalMudou: idioma.texto("O arquivo mudou enquanto eu trabalhava nele. Não mexi no original, e a saída foi descartada.", "The file changed while I was working on it. I didn't touch the original, and the output was discarded.")
         case .trocaIncerta(let origem, let temp): idioma.texto("Confira o original em \(origem) e o arquivo de trabalho em \(temp).", "Check the original at \(origem) and the working file at \(temp).")
         case .originalForaDoLugar(let caminho): idioma.texto("A troca falhou e o original não voltou para o lugar. Ele está em \(caminho).", "The swap failed and the original couldn't go back. It is at \(caminho).")
+        case .saidaNaoConfere(let caminho): idioma.texto("A saída em \(caminho) mudou depois da conferência. O original ficou como estava; confira esse arquivo antes de usar.", "The output at \(caminho) changed after its check. The original is unchanged; check that file before using it.")
         case .semSuporte(let formato): idioma.texto("Este Mac não grava \(formato.nome).", "This Mac can't write \(formato.nome).")
         case .cancelado: idioma.texto("Cancelado antes de começar. O original ficou como estava.", "Cancelled before it started. The original is unchanged.")
+        case .paradoNoMeio: idioma.texto("Parado no meio. A saída foi descartada e o original ficou como estava.", "Stopped midway. The output was discarded and the original is unchanged.")
+        case .semFFmpeg: idioma.texto("O ffmpeg não veio dentro do app. O original ficou como estava.", "ffmpeg is missing from the app. The original is unchanged.")
         case .outro(let detalhe): idioma.texto("Algo deu errado: \(detalhe)", "Something went wrong: \(detalhe)")
         }
     }

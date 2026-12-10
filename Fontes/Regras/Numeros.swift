@@ -27,6 +27,15 @@ public enum Numeros {
         return inteiro(inteiroParte, idioma) + (idioma == .portugues ? "," : ".") + String(casa)
     }
 
+    /// Duração como o Finder mostra: "0:42", "12:05", "1:02:09".
+    public static func duracao(_ segundos: Double) -> String {
+        let total = max(0, Int(segundos.rounded()))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        let ss = s < 10 ? "0\(s)" : "\(s)"
+        if h > 0 { return "\(h):" + (m < 10 ? "0\(m)" : "\(m)") + ":" + ss }
+        return "\(m):" + ss
+    }
+
     /// Tamanho de arquivo em unidades decimais: "820 KB", "4,2 MB", "486 MB", "6,2 GB".
     public static func bytes(_ valor: Int64, _ idioma: Idioma) -> String {
         TamanhoDeArquivo.texto(bytes: Int(clamping: valor), idioma: idioma)

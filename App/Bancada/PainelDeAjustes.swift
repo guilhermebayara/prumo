@@ -46,58 +46,10 @@ struct PainelDeAjustes: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Titulo(texto: String(localized: "FORMATO"))
-                    Linha(rotulo: String(localized: "Saída"), mexido: mexidos.contains(.formato)) {
-                        Picker(selection: $lote.ajustes.formato) {
-                            Text("Manter o de cada arquivo").tag(FormatoDeImagem?.none)
-                            ForEach(FormatoDeImagem.saidas, id: \.self) { formato in
-                                Text(verbatim: formato.nome)
-                                    .tag(Optional(formato))
-                                    .selectionDisabled(!lote.gravaveis.contains(formato))
-                            }
-                        } label: { EmptyView() }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    if lote.ajustes.soHEIC {
-                        Text("Esta receita só muda o formato de fotos HEIC.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Cores.tintaSecundaria)
-                    }
-
-                    Titulo(texto: String(localized: "QUALIDADE"))
-                    Linha(rotulo: String(localized: "Qualidade"), mexido: mexidos.contains(.qualidade)) {
-                        HStack(spacing: 8) {
-                            Slider(value: qualidade, in: 50...100, step: 1)
-                                .frame(width: 120)
-                                .tint(Cores.latao)
-                            Text(verbatim: "\(lote.ajustes.qualidade)")
-                                .font(Tipos.mono(11))
-                                .foregroundStyle(Cores.lataoTexto)
-                                .frame(width: 24, alignment: .trailing)
-                        }
-                    }
-                    .disabled(!qualidadeVale)
-                    .opacity(qualidadeVale ? 1 : 0.5)
-
-                    Titulo(texto: String(localized: "TAMANHO"))
-                    Linha(rotulo: String(localized: "Maior lado"), mexido: mexidos.contains(.ladoMaximo)) {
-                        Picker(selection: $lote.ajustes.ladoMaximo) {
-                            Text("Manter").tag(Int?.none)
-                            ForEach(AjustesDeImagem.ladosOferecidos, id: \.self) { lado in
-                                Text(verbatim: "\(Numeros.inteiro(lado, .doApp)) px").tag(Optional(lado))
-                            }
-                        } label: { EmptyView() }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-
-                    Titulo(texto: String(localized: "METADADOS"))
-                    Linha(rotulo: String(localized: "Localização e câmera"), mexido: mexidos.contains(.metadados)) {
-                        Segmentado(opcoes: [
-                            (Metadados.manter, String(localized: "Manter")),
-                            (.remover, String(localized: "Remover")),
-                        ], escolha: $lote.ajustes.metadados)
+                    if let video = lote.ajustesDeVideo {
+                        secoesDoVideo(video, mexidos)
+                    } else {
+                        secoesDaImagem(mexidos)
                     }
 
                     Titulo(texto: String(localized: "ORIGINAIS"))
@@ -150,6 +102,90 @@ struct PainelDeAjustes: View {
     private var qualidadeVale: Bool {
         guard let formato = lote.ajustes.formato else { return true }
         return formato.comPerda
+    }
+
+    @ViewBuilder
+    private func secoesDaImagem(_ mexidos: Set<CampoDosAjustes>) -> some View {
+        Titulo(texto: String(localized: "FORMATO"))
+        Linha(rotulo: String(localized: "Saída"), mexido: mexidos.contains(.formato)) {
+            Picker(selection: $lote.ajustes.formato) {
+                Text("Manter o de cada arquivo").tag(FormatoDeImagem?.none)
+                ForEach(FormatoDeImagem.saidas, id: \.self) { formato in
+                    Text(verbatim: formato.nome)
+                        .tag(Optional(formato))
+                        .selectionDisabled(!lote.gravaveis.contains(formato))
+                }
+            } label: { EmptyView() }
+            .labelsHidden()
+            .fixedSize()
+        }
+        if lote.ajustes.soHEIC {
+            Text("Esta receita só muda o formato de fotos HEIC.")
+                .font(.system(size: 12))
+                .foregroundStyle(Cores.tintaSecundaria)
+        }
+
+        Titulo(texto: String(localized: "QUALIDADE"))
+        Linha(rotulo: String(localized: "Qualidade"), mexido: mexidos.contains(.qualidade)) {
+            HStack(spacing: 8) {
+                Slider(value: qualidade, in: 50...100, step: 1)
+                    .frame(width: 120)
+                    .tint(Cores.latao)
+                Text(verbatim: "\(lote.ajustes.qualidade)")
+                    .font(Tipos.mono(11))
+                    .foregroundStyle(Cores.lataoTexto)
+                    .frame(width: 24, alignment: .trailing)
+            }
+        }
+        .disabled(!qualidadeVale)
+        .opacity(qualidadeVale ? 1 : 0.5)
+
+        Titulo(texto: String(localized: "TAMANHO"))
+        Linha(rotulo: String(localized: "Maior lado"), mexido: mexidos.contains(.ladoMaximo)) {
+            Picker(selection: $lote.ajustes.ladoMaximo) {
+                Text("Manter").tag(Int?.none)
+                ForEach(AjustesDeImagem.ladosOferecidos, id: \.self) { lado in
+                    Text(verbatim: "\(Numeros.inteiro(lado, .doApp)) px").tag(Optional(lado))
+                }
+            } label: { EmptyView() }
+            .labelsHidden()
+            .fixedSize()
+        }
+
+        Titulo(texto: String(localized: "METADADOS"))
+        Linha(rotulo: String(localized: "Localização e câmera"), mexido: mexidos.contains(.metadados)) {
+            Segmentado(opcoes: [
+                (Metadados.manter, String(localized: "Manter")),
+                (.remover, String(localized: "Remover")),
+            ], escolha: $lote.ajustes.metadados)
+        }
+    }
+
+    @ViewBuilder
+    private func secoesDoVideo(_ video: AjustesDeVideo, _ mexidos: Set<CampoDosAjustes>) -> some View {
+        Titulo(texto: RotuloDoRecorte.video.texto(.doApp).uppercased())
+        Linha(rotulo: RotuloDoRecorte.codec.texto(.doApp), mexido: mexidos.contains(.codecDoVideo)) {
+            Segmentado(opcoes: CodecDeVideo.allCases.map { ($0, $0.nome) },
+                       escolha: Binding(get: { lote.ajustesDeVideo?.codec ?? .h264 },
+                                        set: { lote.ajustesDeVideo?.codec = $0 }))
+        }
+        Linha(rotulo: String(localized: "Qualidade"), mexido: mexidos.contains(.qualidadeDoVideo)) {
+            HStack(spacing: 8) {
+                Slider(value: Binding(get: { Double(lote.ajustesDeVideo?.qualidade ?? 70) },
+                                      set: { lote.ajustesDeVideo?.qualidade = Int($0.rounded()) }),
+                       in: 50...100, step: 1)
+                    .frame(width: 120)
+                    .tint(Cores.latao)
+                Text(verbatim: "\(video.qualidade)")
+                    .font(Tipos.mono(11))
+                    .foregroundStyle(Cores.lataoTexto)
+                    .frame(width: 24, alignment: .trailing)
+            }
+        }
+        Text(verbatim: RotuloDoRecorte.explicaVideo(video, .doApp))
+            .font(.system(size: 12))
+            .foregroundStyle(Cores.tintaSecundaria)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var explicacaoDosOriginais: String {

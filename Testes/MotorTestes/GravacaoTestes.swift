@@ -286,6 +286,7 @@ struct FilaTestes {
         for await evento in Fila.rodar(tarefas, originais: .pastaNova, pastaNova: pasta, simultaneos: 3).eventos {
             switch evento {
             case .comecou: comecaram += 1
+            case .progresso: break
             case .terminou(_, let resultado):
                 terminaram += 1
                 #expect((try? resultado.get()) != nil)
@@ -506,6 +507,7 @@ struct RevisaoDosOriginaisTestes {
             switch evento {
             case .comecou:
                 execucao.cancelar()
+            case .progresso: break
             case .terminou(_, let resultado):
                 terminaram += 1
                 switch resultado {

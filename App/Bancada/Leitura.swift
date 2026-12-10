@@ -55,13 +55,13 @@ struct Sugestao: View {
     let ultima: Receita?
 
     var body: some View {
-        let sugerida = Textos.receitaSugerida(heic: lote.heic, ultima: ultima)
+        let sugerida = Textos.receitaSugerida(heic: lote.heic, fotos: lote.fotos, videos: lote.videos, ultima: ultima)
         VStack(alignment: .leading, spacing: 2) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("SUGESTÃO")
                     .font(Tipos.mono(11))
                     .foregroundStyle(Cores.lataoTexto)
-                Text(Textos.sugestao(fotos: lote.fotos, heic: lote.heic, ultima: ultima, .doApp))
+                Text(Textos.sugestao(fotos: lote.fotos, heic: lote.heic, videos: lote.videos, ultima: ultima, .doApp))
                     .fixedSize(horizontal: false, vertical: true)
                     .lineSpacing(2)
             }
