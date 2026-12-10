@@ -1,4 +1,5 @@
 import AppKit
+import Motor
 import Regras
 import SwiftUI
 
@@ -32,6 +33,22 @@ struct PrumoApp: App {
 /// Recebe o que a pessoa solta no ícone do Dock ou abre com o Prumo pelo Finder.
 @MainActor
 final class DelegadoDoApp: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let avisos = Recuperacao.reconciliar(.doApp)
+        guard !avisos.isEmpty else { return }
+        let alerta = NSAlert()
+        alerta.messageText = Idioma.doApp.texto("Lote interrompido", "Interrupted batch")
+        alerta.informativeText = avisos.joined(separator: "\n\n")
+        alerta.runModal()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Bancada.compartilhada.prepararEncerramento()
+        guard Lote.filasAtivas.wait(timeout: .now()) != .success else { return .terminateNow }
+        Lote.filasAtivas.notify(queue: .main) { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         Bancada.compartilhada.receber(urls)
     }

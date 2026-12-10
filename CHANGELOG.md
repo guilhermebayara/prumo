@@ -4,6 +4,7 @@ Segue a regra "Versões" do painel-gestao.md do gestao: MAIOR.MENOR.CORREÇÃO, 
 
 ## 0.3.0 (em andamento)
 
+- O motor preserva as saídas homônimas e confere a versão lida antes de entregá-las. Remover localização também vale no lote misto de HEIC. Uma troca interrompida na Lixeira é conferida ao reabrir o app.
 - Vídeo por ffmpeg LGPL embutido (previsto, ainda sem PR).
 
 ## 0.2.0 (07/12/2026)

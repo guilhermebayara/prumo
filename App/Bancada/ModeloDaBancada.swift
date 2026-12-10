@@ -28,6 +28,8 @@ struct ArquivoNaBancada: Identifiable, Hashable {
 /// Um arquivo só é o caso avulso, que abre direto nos ajustes com antes e depois.
 @Observable @MainActor
 final class Lote: Identifiable {
+    static let filasAtivas = DispatchGroup()
+    private var retirado = false
     let id = UUID()
     /// Pasta onde nasce a pasta nova ("Prontos"), ao lado do lote.
     let pastaDeOrigem: URL
@@ -169,8 +171,10 @@ final class Lote: Identifiable {
 
     func ler() async {
         for arquivo in arquivos where arquivo.tipo == .imagem {
+            guard !retirado else { return }
             let url = arquivo.url
             let ficha = await Task.detached(priority: .userInitiated) { try? Imagem.ficha(de: url) }.value
+            guard !retirado else { return }
             atualizar(arquivo.id) {
                 $0.ficha = ficha
                 $0.estado = .lido
@@ -184,7 +188,7 @@ final class Lote: Identifiable {
 
     // MARK: Fila
 
-    var podeConverter: Bool { etapa == .raioX && !paraConverter.isEmpty }
+    var podeConverter: Bool { !retirado && etapa == .raioX && !paraConverter.isEmpty }
 
     func converter() {
         guard podeConverter else { return }
@@ -216,9 +220,11 @@ final class Lote: Identifiable {
         erro = nil
         if let receita { UserDefaults.standard.set(receita.id, forKey: Preferencias.ultimaReceita) }
 
+        Self.filasAtivas.enter()
         let execucao = Fila.rodar(tarefas, originais: originais, pastaNova: pastaNova)
         self.execucao = execucao
         fila = Task { [weak self] in
+            defer { Lote.filasAtivas.leave() }
             for await evento in execucao.eventos {
                 self?.aplicar(evento)
             }
@@ -230,6 +236,11 @@ final class Lote: Identifiable {
     /// andamento terminam, e a tela continua recebendo o resultado deles.
     func cancelar() {
         execucao?.cancelar()
+    }
+
+    func retirar() {
+        retirado = true
+        cancelar()
     }
 
     private func aplicar(_ evento: EventoDaFila) {
@@ -292,6 +303,12 @@ enum Preferencias {
 @Observable @MainActor
 final class Bancada {
     static let compartilhada = Bancada()
+    private var encerrando = false
+
+    func prepararEncerramento() {
+        encerrando = true
+        for lote in lotes { lote.retirar() }
+    }
 
     var lotes: [Lote] = []
     private(set) var selecionado: Lote.ID?
@@ -377,6 +394,7 @@ final class Bancada {
     /// `mostrar` leva a janela principal até o lote; a janela pequena não mexe nela.
     func receber(_ urls: [URL], receita: Receita? = nil, ambiente destino: Ambiente? = nil,
                  rodar: Bool = false, mostrar: Bool = true) {
+        guard !encerrando else { return }
         let arquivos = Self.expandir(urls)
         guard let primeiro = arquivos.first else { return }
         let ambienteDoLote = destino ?? ambiente
@@ -410,6 +428,7 @@ final class Bancada {
         let pedirReceita = receitaDoLote == nil && !lote.avulso
         Task {
             await lote.ler()
+            guard lotes.contains(where: { $0.id == lote.id }), !encerrando else { return }
             if rodar {
                 lote.converter()
             } else if pedirReceita {
@@ -437,7 +456,7 @@ final class Bancada {
     }
 
     func tirar(_ lote: Lote) {
-        lote.cancelar()
+        lote.retirar()
         lotes.removeAll { $0.id == lote.id }
         if selecionado == lote.id { selecionado = lotesVisiveis.last?.id }
     }

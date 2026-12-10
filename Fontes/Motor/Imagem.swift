@@ -15,6 +15,7 @@ public enum Imagem {
 
     /// Lê a ficha técnica sem decodificar a imagem inteira.
     public static func ficha(de url: URL) throws(ErroDoPrumo) -> FichaDeImagem {
+        guard Entrada.arquivoRegular(url), let versao = VersaoDoArquivo(url) else { throw .naoAbriu }
         guard let fonte = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(fonte) > 0,
               let tipo = CGImageSourceGetType(fonte) as String?,
@@ -24,7 +25,6 @@ public enum Imagem {
               largura > 0, altura > 0
         else { throw .naoAbriu }
 
-        let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         let xmp = CGImageSourceCopyMetadataAtIndex(fonte, 0, nil)
         // GPS pode vir só no XMP (um PNG exportado por outro app, por exemplo).
         let gps = props[kCGImagePropertyGPSDictionary] != nil
@@ -33,17 +33,20 @@ public enum Imagem {
         let iptc = props[kCGImagePropertyIPTCDictionary] != nil || xmpAlemDoTecnico(xmp)
         let orientacao = props[kCGImagePropertyOrientation] as? Int ?? 1
 
-        return FichaDeImagem(
+        guard VersaoDoArquivo(url) == versao else { throw .originalMudou }
+        var ficha = FichaDeImagem(
             formato: FormatoDeImagem(identificadorDeTipo: tipo),
             largura: largura,
             altura: altura,
-            bytes: bytes,
+            bytes: versao.bytes,
             temMetadados: gps || exif || iptc,
             temGPS: gps,
             profundidade: props[kCGImagePropertyDepth] as? Int,
             perfilDeCor: props[kCGImagePropertyProfileName] as? String,
             giradaEmMetadado: orientacao != 1
         )
+        ficha.versao = versao
+        return ficha
     }
 
     /// Campos que só descrevem os pixels e não dizem nada de quem, onde ou com quê.

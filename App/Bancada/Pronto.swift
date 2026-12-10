@@ -19,6 +19,7 @@ struct Pronto: View {
         }.reduce(0, +)
         let depois = prontos.map(\.bytes).reduce(0, +)
         let falhas = lote.falhas
+        let deFora = lote.arquivos.filter { $0.estado == .lido }
 
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 16) {
@@ -37,12 +38,12 @@ struct Pronto: View {
                 }
             }
 
-            if !falhas.isEmpty {
+            if !falhas.isEmpty || !deFora.isEmpty {
                 // Parar a fila no meio deixa dezenas de falhas: a lista rola dentro de uma altura
                 // fixa, para o resumo e os botões não saírem da janela.
                 ViewThatFits(in: .vertical) {
-                    listaDeFalhas(falhas)
-                    ScrollView { listaDeFalhas(falhas) }
+                    listaDeFalhas(falhas, deFora: deFora)
+                    ScrollView { listaDeFalhas(falhas, deFora: deFora) }
                 }
                 .frame(maxHeight: 360)
                 .background(Cores.foraFundo, in: .rect(cornerRadius: 10))
@@ -63,22 +64,36 @@ struct Pronto: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func listaDeFalhas(_ falhas: [ArquivoNaBancada]) -> some View {
+    private func listaDeFalhas(_ falhas: [ArquivoNaBancada], deFora: [ArquivoNaBancada]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(falhas) { arquivo in
                 if case .falhou(let erro) = arquivo.estado {
                     HStack(alignment: .top, spacing: 8) {
                         SinalDoPrumo(estado: .falhou)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(arquivo.nome).fontWeight(.medium)
+                            Text(verbatim: nomeNaEntrega(arquivo)).fontWeight(.medium)
                             Text(erro.texto(.doApp)).foregroundStyle(Cores.tintaSecundaria)
                         }
+                    }
+                }
+            }
+            if !deFora.isEmpty {
+                Text(verbatim: Idioma.doApp.texto("Ficaram fora no raio-x", "Skipped during inspection")).fontWeight(.medium)
+                ForEach(deFora) { arquivo in
+                    Text(verbatim: nomeNaEntrega(arquivo))
+                    if let motivo = TextosDoRaioX.foraDoLote(lote.veredito(arquivo), .doApp) {
+                        Text(verbatim: motivo).foregroundStyle(Cores.tintaSecundaria)
                     }
                 }
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func nomeNaEntrega(_ arquivo: ArquivoNaBancada) -> String {
+        let homonimo = lote.arquivos.contains { $0.id != arquivo.id && $0.nome == arquivo.nome }
+        return homonimo ? arquivo.url.path : arquivo.nome
     }
 
     /// Prontos que não passaram pela conversão: seguem como estavam.
