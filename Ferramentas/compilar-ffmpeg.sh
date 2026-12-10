@@ -25,11 +25,17 @@ pacote="ffmpeg-$VERSAO.tar.xz"
 conferir() {
   local pasta="$1" licenca="$2"
   [[ -x "$pasta/ffmpeg" && -x "$pasta/ffprobe" ]] || { echo "falta o ffmpeg ou o ffprobe"; return 1; }
-  "$pasta/ffprobe" -hide_banner -version >/dev/null 2>&1 || { echo "o ffprobe não roda"; return 1; }
-  local config
-  config="$("$pasta/ffmpeg" -hide_banner -buildconf)" || { echo "o ffmpeg não roda"; return 1; }
-  if grep -Eq -- '--enable-(gpl|nonfree)' <<<"$config"; then echo "o ffmpeg tem GPL ou nonfree"; return 1; fi
-  if grep -q "/Users/" <<<"$config"; then echo "o ffmpeg guarda um caminho com nome de usuário"; return 1; fi
+  # As duas ferramentas passam pelas mesmas regras, e têm de sair da mesma compilação.
+  local config ferramenta referencia=""
+  for ferramenta in ffmpeg ffprobe; do
+    config="$("$pasta/$ferramenta" -hide_banner -buildconf 2>/dev/null)" || { echo "o $ferramenta não roda"; return 1; }
+    if grep -Eq -- '--enable-(gpl|nonfree|version3)' <<<"$config"; then echo "o $ferramenta tem GPL, LGPL 3 ou nonfree"; return 1; fi
+    if grep -q "/Users/" <<<"$config"; then echo "o $ferramenta guarda um caminho com nome de usuário"; return 1; fi
+    "$pasta/$ferramenta" -hide_banner -version 2>/dev/null | head -1 | grep -q "^$ferramenta version $VERSAO " \
+      || { echo "o $ferramenta não é a versão $VERSAO"; return 1; }
+    if [[ -z "$referencia" ]]; then referencia="$config"
+    elif [[ "$config" != "$referencia" ]]; then echo "o ffmpeg e o ffprobe vêm de compilações diferentes"; return 1; fi
+  done
   for codificador in h264_videotoolbox hevc_videotoolbox mpeg4 aac; do
     "$pasta/ffmpeg" -hide_banner -encoders | grep -q " $codificador " || { echo "falta o codificador $codificador"; return 1; }
   done

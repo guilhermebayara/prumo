@@ -120,10 +120,23 @@ targets:
             echo "error: o app saiu sem a licença do ffmpeg."
             exit 1
           fi
-          if "$app/$EXECUTABLE_FOLDER_PATH/ffmpeg" -hide_banner -buildconf | grep -Eq -- '--enable-(gpl|nonfree)'; then
-            echo "error: o ffmpeg do app tem GPL ou nonfree."
-            exit 1
-          fi
+          referencia=""
+          for ferramenta in ffmpeg ffprobe; do
+            if ! config="$("$app/$EXECUTABLE_FOLDER_PATH/$ferramenta" -hide_banner -buildconf 2>/dev/null)"; then
+              echo "error: o $ferramenta do app não roda."
+              exit 1
+            fi
+            if printf '%s\n' "$config" | grep -Eq -- '--enable-(gpl|nonfree|version3)'; then
+              echo "error: o $ferramenta do app tem GPL, LGPL 3 ou nonfree."
+              exit 1
+            fi
+            if [ -z "$referencia" ]; then
+              referencia="$config"
+            elif [ "$config" != "$referencia" ]; then
+              echo "error: o ffmpeg e o ffprobe do app vêm de compilações diferentes."
+              exit 1
+            fi
+          done
       - name: Conferir idiomas
         basedOnDependencyAnalysis: false
         inputFiles:

@@ -421,4 +421,116 @@ struct VideoTestes {
         #expect(m.nomes(pasta).filter { !$0.hasPrefix(".") }.count == 2)
         #expect(m.temporarios(pasta).isEmpty)
     }
+
+    // MARK: Releitura do PR 24
+
+    @Test("Temporário mudado depois da conferência não é publicado", arguments: [Originais.pastaNova, .lixeira, .sobrescrever])
+    func temporarioMudado(originais: Originais) throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        let pasta = originais == .pastaNova ? try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues) : nil
+        let onde = pasta ?? m.pasta
+        #expect(throws: ErroDoPrumo.conferenciaFalhou) {
+            try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: pasta,
+                                        disco: m.disco, antesDaTroca: {
+                for nome in m.temporarios(onde) {
+                    let h = try! FileHandle(forWritingTo: onde.appendingPathComponent(nome))
+                    try! h.truncate(atOffset: 0)
+                    try! h.close()
+                }
+            }) { _ in }
+        }
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.temporarios(onde).isEmpty)
+        #expect(m.nomes(m.lixeira).isEmpty)
+        if let pasta { #expect(m.nomes(pasta).isEmpty) }
+    }
+
+    @Test("Parar na entrada da troca no lugar não sobrescreve o original")
+    func pararNaTroca() async throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mp4", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        var disco = m.disco
+        disco.trocar = { original, novo in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try Disco.real.trocar(original, novo)
+        }
+        let resultado = await Task.detached { [disco] in
+            Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: .sobrescrever, pastaNova: nil,
+                                            disco: disco) { _ in }
+            }
+        }.value
+        #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.temporarios().isEmpty)
+    }
+
+    @Test("Parar na fila da Lixeira não manda o original para lá")
+    func pararNaLixeira() async throws {
+        let m = try Mesa()
+        let url = try m.clipe("clipe.mov", .h264)
+        let antes = try Data(contentsOf: url)
+        let ficha = try Video.ficha(de: url)
+        var disco = m.disco
+        let falsa = m.disco.paraLixeira
+        disco.paraLixeira = { url in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try Disco.paraLixeiraEmSerie(url, mandar: falsa)
+        }
+        let resultado = await Task.detached { [disco] in
+            Result { () throws(ErroDoPrumo) -> Gravado in
+                try Gravacao.converterVideo(url, ficha: ficha, ajustes: telao, originais: .lixeira, pastaNova: nil,
+                                            disco: disco) { _ in }
+            }
+        }.value
+        #expect(throws: ErroDoPrumo.paradoNoMeio) { try resultado.get() }
+        #expect(try Data(contentsOf: url) == antes)
+        #expect(m.nomes(m.lixeira).isEmpty)
+        #expect(m.temporarios().isEmpty)
+        #expect(m.nomes(m.disco.pastaDoDiario).isEmpty)
+    }
+
+    @Test("Parcial criado pelo caminho numa pasta que tomou o lugar da original também some")
+    func parcialNaPastaQueTomouOLugar() throws {
+        let m = try Mesa()
+        let pasta = m.pasta.appendingPathComponent("Prontos", isDirectory: true)
+        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
+        let trabalho = try Temporario(em: pasta, extensao: "mp4")
+        try FileManager.default.moveItem(at: pasta, to: m.pasta.appendingPathComponent("Renomeada", isDirectory: true))
+        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
+        #expect(!trabalho.noLugar)
+        try Data("parcial".utf8).write(to: trabalho.url)
+        trabalho.descartar()
+        #expect(m.temporarios(pasta).isEmpty)
+    }
+
+    @Test("Original encurtado durante a conversão dá original mudado", arguments: [Originais.lixeira, .sobrescrever])
+    func originalEncurtado(originais: Originais) throws {
+        let m = try Mesa()
+        let url = try m.clipe("longo.mp4", .h264, segundos: 30)
+        let data = Date(timeIntervalSince1970: 1_800_000_000)
+        try FileManager.default.setAttributes([.modificationDate: data], ofItemAtPath: url.path)
+        let ficha = try Video.ficha(de: url)
+        var editou = false
+        #expect(throws: ErroDoPrumo.originalMudou) {
+            try Gravacao.converterVideo(url, ficha: ficha, ajustes: mpeg4, originais: originais, pastaNova: nil,
+                                        disco: m.disco) { fracao in
+                guard fracao > 0.05, !editou else { return }
+                editou = true
+                let h = try! FileHandle(forWritingTo: url)
+                try! h.truncate(atOffset: 16)
+                try! h.close()
+                try! FileManager.default.setAttributes([.modificationDate: data], ofItemAtPath: url.path)
+            }
+        }
+        #expect(editou)
+        #expect(try Data(contentsOf: url).count == 16)
+        #expect(m.temporarios().isEmpty)
+        #expect(m.nomes(m.lixeira).isEmpty)
+    }
 }

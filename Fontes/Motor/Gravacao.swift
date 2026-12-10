@@ -101,33 +101,47 @@ public enum Gravacao {
         }
 
         // 3. Conferência: o disco guardou exatamente estes bytes, e eles abrem como imagem inteira.
+        // As datas vão antes, para que a versão anotada do temporário seja a que chega ao passo 4.
+        copiarDatas(de: origem, para: temporario)
         let esperado = min(ficha.maiorLado, ajustes.ladoMaximo ?? ficha.maiorLado)
-        guard Imagem.conferir(temporario, dados: dados, formato: formato, maiorLado: esperado) else {
+        guard let lida = VersaoDoArquivo(temporario),
+              Imagem.conferir(temporario, dados: dados, formato: formato, maiorLado: esperado),
+              VersaoDoArquivo(temporario) == lida else {
             descartar()
             throw .conferenciaFalhou
         }
-        copiarDatas(de: origem, para: temporario)
         let bytes = Int64(dados.count)
 
         // 4. O original.
-        return try publicar(trabalho, origem: origem, versao: versao, originais: originais, pasta: pasta,
-                            nome: nomeDesejado, bytes: bytes, assinatura: Data(SHA256.hash(data: dados)),
-                            disco: disco)
+        return try publicar(trabalho, conferido: lida, origem: origem, versao: versao, originais: originais,
+                            pasta: pasta, nome: nomeDesejado, bytes: bytes,
+                            assinatura: Data(SHA256.hash(data: dados)), disco: disco)
     }
 
     /// O passo 4, comum a imagem e vídeo. A saída conferida está no temporário, na pasta da saída,
-    /// e `assinatura` é o SHA-256 dos bytes conferidos. Só agora o original muda, e só se ainda for
-    /// o arquivo lido.
-    private static func publicar(_ trabalho: Temporario, origem: URL, versao: VersaoDoArquivo,
-                                 originais: Originais, pasta: URL, nome nomeDesejado: String, bytes: Int64,
+    /// `conferido` é a versão dele que a conferência leu e `assinatura` o SHA-256 desses bytes. Só
+    /// agora o original muda, e só se ainda for o arquivo lido e o temporário ainda for o conferido.
+    static func publicar(_ trabalho: Temporario, conferido: VersaoDoArquivo, origem: URL,
+                                 versao: VersaoDoArquivo, originais: Originais, pasta: URL,
+                                 nome nomeDesejado: String, bytes: Int64,
                                  assinatura: Data, disco: Disco) throws(ErroDoPrumo) -> Gravado {
         let temporario = trabalho.url
         func descartar() { trabalho.descartar() }
+        func temporarioConfere() -> Bool { trabalho.noLugar && VersaoDoArquivo(temporario) == conferido }
 
-        // Antes de mexer no original, confere de novo que é o mesmo arquivo lido.
+        // Antes de mexer no original, confere de novo que é o mesmo arquivo lido, que a saída é a
+        // que foi conferida e que ninguém pediu para parar.
         if VersaoDoArquivo(origem) != versao {
             descartar()
             throw .originalMudou
+        }
+        guard temporarioConfere() else {
+            descartar()
+            throw .conferenciaFalhou
+        }
+        if Parada.pedida {
+            descartar()
+            throw .paradoNoMeio
         }
         switch originais {
         case .pastaNova:
@@ -158,7 +172,7 @@ public enum Gravacao {
                 }
                 if VersaoDoArquivo(origem) == versao {
                     descartar()
-                    throw .naoGravou
+                    throw error is CancellationError ? .paradoNoMeio : .naoGravou
                 }
                 // Sem confirmação do volume, preserve as duas localizações para inspeção.
                 throw .trocaIncerta(origem.path, temporario.path)
@@ -195,13 +209,18 @@ public enum Gravacao {
                 diario.concluir()
                 throw .originalMudou
             }
+            guard temporarioConfere() else {
+                descartar()
+                diario.concluir()
+                throw .conferenciaFalhou
+            }
             do {
                 registro.lixeira = try disco.paraLixeira(origem)
             } catch {
                 if VersaoDoArquivo(origem) == versao {
                     descartar()
                     diario.concluir()
-                    throw .lixeiraFalhou
+                    throw error is CancellationError ? .paradoNoMeio : .lixeiraFalhou
                 }
                 throw .trocaIncerta(origem.path, temporario.path)
             }
@@ -265,36 +284,54 @@ public enum Gravacao {
         let trabalho = try Temporario(em: pasta, extensao: AjustesDeVideo.extensao)
         let temporario = trabalho.url
         func descartar() { trabalho.descartar() }
+        // Qualquer saída antes da troca descarta o temporário. O erro diz o que aconteceu primeiro:
+        // o Parar, depois o original mudado (uma edição no meio pode quebrar a leitura do ffmpeg
+        // ou encurtar a saída), e só então a falha que apareceu.
+        func desistir(_ erro: ErroDoPrumo) -> ErroDoPrumo {
+            descartar()
+            if Task.isCancelled { return .paradoNoMeio }
+            if VersaoDoArquivo(origem) != versao { return .originalMudou }
+            return erro
+        }
         do {
             try Video.codificar(origem, para: temporario, ficha: ficha, ajustes: ajustes, motivos: motivos,
                                 progresso: progresso)
         } catch {
-            descartar()
-            throw error
+            throw desistir(error)
         }
 
-        // 3. Conferência. Parar durante ela também encerra o ffmpeg dela: a saída é descartada do
-        // mesmo jeito, e o original nunca foi tocado.
-        guard Video.conferir(temporario, original: ficha, ajustes: ajustes, soRecipiente: soRecipiente),
-              let assinatura = Recuperacao.assinatura(temporario) else {
-            descartar()
-            throw Task.isCancelled ? .paradoNoMeio : .conferenciaFalhou
-        }
+        // 3. Conferência. A saída tem de estar na pasta do descritor (se a pasta mudou de nome antes
+        // de o ffmpeg criar o arquivo, ele nasceu em outro lugar). As datas vão antes, para que a
+        // versão anotada seja a que chega ao passo 4; a assinatura é dos mesmos bytes que a
+        // conferência leu, porque a versão não mudou entre as duas. Parar durante a conferência
+        // encerra o ffmpeg dela, e o original nunca foi tocado.
+        guard trabalho.noLugar else { throw desistir(.conferenciaFalhou) }
         copiarDatas(de: origem, para: temporario)
-        let bytes = VersaoDoArquivo(temporario)?.bytes ?? 0
-
-        // O ponto sem volta é a troca com o original. Um Parar que chega até aqui ganha: a saída
-        // conferida é descartada e o original fica. Depois daqui, a troca vai até o fim, como na
-        // imagem.
-        antesDaTroca()
-        if Task.isCancelled {
-            descartar()
-            throw .paradoNoMeio
+        guard let lida = VersaoDoArquivo(temporario),
+              Video.conferir(temporario, original: ficha, ajustes: ajustes, soRecipiente: soRecipiente),
+              let assinatura = Recuperacao.assinatura(temporario),
+              trabalho.noLugar, VersaoDoArquivo(temporario) == lida else {
+            throw desistir(.conferenciaFalhou)
         }
+
+        // O ponto sem volta é a troca com o original. Um Parar que chega antes dela ganha: a saída
+        // conferida é descartada e o original fica. `publicar` confere de novo logo antes de mexer
+        // no original, e a troca no lugar e a Lixeira conferem mais uma vez por dentro.
+        antesDaTroca()
+        if Task.isCancelled { throw desistir(.paradoNoMeio) }
 
         // 4. O original.
-        return try publicar(trabalho, origem: origem, versao: versao, originais: originais, pasta: pasta,
-                            nome: nomeDesejado, bytes: bytes, assinatura: assinatura, disco: disco)
+        do {
+            return try Parada.$valeAntesDaTroca.withValue(true) {
+                try publicar(trabalho, conferido: lida, origem: origem, versao: versao, originais: originais,
+                             pasta: pasta, nome: nomeDesejado, bytes: lida.bytes, assinatura: assinatura,
+                             disco: disco)
+            }
+        } catch let erro as ErroDoPrumo {
+            throw erro
+        } catch {
+            throw .naoGravou
+        }
     }
 
     public static func copiarIntacto(_ origem: URL, para pasta: URL) throws(ErroDoPrumo) -> URL {
@@ -381,8 +418,15 @@ public enum Gravacao {
     }
 }
 
+/// Parar antes da troca com o original. Só o vídeo liga isso: a imagem termina a troca que
+/// começou, como sempre fez, e um vídeo pode passar minutos entre a fila e a troca.
+enum Parada {
+    @TaskLocal static var valeAntesDaTroca = false
+    static var pedida: Bool { valeAntesDaTroca && Task.isCancelled }
+}
+
 /// O descritor continua apontando para a pasta se ela for renomeada durante a escrita.
-private final class Temporario {
+final class Temporario {
     let url: URL
     private let diretorio: Int32
 
@@ -393,7 +437,23 @@ private final class Temporario {
                                                                    extensao: extensao))
     }
 
-    func descartar() { _ = unlinkat(diretorio, url.lastPathComponent, 0) }
+    /// O caminho ainda leva à pasta do descritor. Quem grava pelo caminho (o ffmpeg) só escreve
+    /// nela enquanto isso for verdade.
+    var noLugar: Bool {
+        var aberta = stat(), atual = stat()
+        return fstat(diretorio, &aberta) == 0 && stat(url.deletingLastPathComponent().path, &atual) == 0
+            && aberta.st_dev == atual.st_dev && aberta.st_ino == atual.st_ino
+    }
+
+    /// Apaga pelo descritor. Se a pasta mudou de nome e outra ocupou o caminho antes de o ffmpeg
+    /// criar a saída, o parcial nasceu na outra: o nome leva um UUID desta gravação, então o que
+    /// existir com ele lá também só pode ser deste trabalho.
+    func descartar() {
+        let foraDoLugar = !noLugar
+        _ = unlinkat(diretorio, url.lastPathComponent, 0)
+        if foraDoLugar { _ = unlink(url.path) }
+    }
+
     deinit { close(diretorio) }
 }
 
@@ -421,8 +481,12 @@ struct Disco: Sendable {
         },
         trocar: { original, novo in
             // Preserve permissões e ACL ao publicar o inode novo, inclusive com Remover.
-            guard copyfile(original.path, novo.path, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0,
-                  rename(novo.path, original.path) == 0 else {
+            guard copyfile(original.path, novo.path, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            // Última chance de um Parar antes do rename, que é o ponto sem volta.
+            if Parada.pedida { throw CancellationError() }
+            guard rename(novo.path, original.path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             return original
@@ -488,6 +552,8 @@ struct Disco: Sendable {
         try filaDaLixeira.withLock { _ throws -> URL? in
             var tentativa = 1
             while true {
+                // A espera na fila pode ser longa: um Parar que chega nela vence.
+                if Parada.pedida { throw CancellationError() }
                 do { return try mandar(url) } catch {
                     // Só tenta de novo se nada saiu do lugar.
                     guard tentativa < 3, !Recuperacao.ausente(url) else { throw error }
