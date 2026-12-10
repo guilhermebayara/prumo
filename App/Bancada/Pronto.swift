@@ -61,8 +61,11 @@ struct Pronto: View {
             }
 
             HStack(spacing: 10) {
-                Button("Mostrar no Finder") { lote.mostrarNoFinder() }
-                    .buttonStyle(BotaoDeLatao())
+                // Sem nada pronto não há o que mostrar: a pasta nova vazia já saiu.
+                if !prontos.isEmpty {
+                    Button("Mostrar no Finder") { lote.mostrarNoFinder() }
+                        .buttonStyle(BotaoDeLatao())
+                }
                 Button("Tirar da bancada") { bancada.tirar(lote) }
                     .buttonStyle(BotaoSecundario())
             }
