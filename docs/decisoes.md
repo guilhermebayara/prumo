@@ -2,6 +2,10 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 12/12/2026 (Gui, alvos grandes no arrasto)
+
+- "Alvos grandes no centro durante o arrasto", linha 16 da tabela do quadro, entra na 1.0. Escolha do Gui: "b" (entram na 1.0). Durante o arrasto, o centro mostra cartões grandes com a Bancada, os ambientes e as favoritas; o trilho continua aceitando. Detalhe em docs/briefs/interface-1-0.md.
+
 ## 12/12/2026 (Gui, interface da 1.0)
 
 Nas palavras do Gui:
@@ -18,7 +22,7 @@ Nas palavras do Gui:
 > O quadro não desenha a mistura de A com B: as duas peças aparecem nas telas da B.
 
 - A tipografia substitui a da identidade Fio de latão de 07/12: saem Inter no texto e JetBrains Mono nos números, entram SF Pro e SF Mono. A Fraunces fica, agora só na marca e nos títulos grandes. Cores, sinais e ícone da identidade não mudam.
-- A tabela do quadro tem linhas que só valem para a B. Pela escolha da A como base, ficam de fora as abas no lugar da barra lateral, o título que substitui a linha de etapas e a janela de 720 pt no lugar da janela pequena. "Alvos grandes no centro durante o arrasto", só da B, não foi citado e fica em aberto até o Gui dizer.
+- A tabela do quadro tem linhas que só valem para a B. Pela escolha da A como base, ficam de fora as abas no lugar da barra lateral, o título que substitui a linha de etapas e a janela de 720 pt no lugar da janela pequena. "Alvos grandes no centro durante o arrasto", só da B, não foi citado e ficou em aberto (resolvido na entrada acima: entra).
 - As 12 microinterações e as 20 mudanças por escrito, com o que entra na 1.0, em docs/briefs/interface-1-0.md.
 
 ## 10/12/2026 (Gui, Sobrescrever em pendrive exFAT)

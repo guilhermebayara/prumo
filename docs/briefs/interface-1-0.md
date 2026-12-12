@@ -18,9 +18,10 @@ O quadro não desenha a mistura de A com B. A decisão dentro do grupo e a barra
 - As etapas sobem para a linha do topo. A linha de etapas separada sai e devolve uns 34 pt ao lote.
 - A barra lateral ganha o progresso de cada lote, o pendrive ao vivo e Recentes.
 - A janela pequena continua, agora com o que está rodando e o último resultado arrastável.
-- Da proposta B entram duas peças:
+- Da proposta B entram três peças:
   - A decisão de cada problema fica dentro do próprio grupo do raio-x. Você decide onde o problema aparece, sem ir ao painel.
   - Uma barra de entrega embaixo do centro junta originais, saída e botão principal. O aviso dos originais fica sempre colado no botão.
+  - Alvos grandes no centro durante o arrasto (Gui, 12/12): enquanto arquivos são arrastados sobre a janela, o centro mostra cartões grandes de destino com a Bancada, os ambientes e as receitas favoritas, e soltar num deles abre o lote ali. O trilho continua aceitando o arrasto como hoje. Tela de referência: https://claude.ai/artifact/5KPQPFFxu4y3Qui6MsvwD7#artboard-B2-chegando-escuro
 
 ## Tipografia
 
@@ -54,7 +55,7 @@ Regra geral: o que responde a você é imediato, até 200 ms, e nunca segura um 
 
 ## As 20 mudanças da tabela
 
-Copiadas da página Mudanças do quadro. A coluna "Na 1.0" diz o que vale depois da escolha do Gui (A com as duas peças da B). Quatro linhas só da B reabriam decisões de 07/12 ou contradizem a A, e ficam de fora pela própria escolha. Uma linha só da B não foi citada pelo Gui e fica em aberto.
+Copiadas da página Mudanças do quadro. A coluna "Na 1.0" diz o que vale depois da escolha do Gui (A com três peças da B). Três linhas só da B reabriam decisões de 07/12 ou contradizem a A, e ficam de fora pela própria escolha.
 
 | # | O quê | Por quê | Tipo | Proposta | Trabalho | Na 1.0 |
 |---|---|---|---|---|---|---|
@@ -73,7 +74,7 @@ Copiadas da página Mudanças do quadro. A coluna "Na 1.0" diz o que vale depois
 | 13 | A decisão de cada problema no próprio grupo | Você decide onde o problema aparece, sem ir ao painel | Escolha | B | Médio | Entra |
 | 14 | Barra de entrega com originais, saída e o botão | O aviso dos originais fica sempre colado no botão | Escolha | B | Médio | Entra |
 | 15 | Título da folha diz a etapa e a linha de etapas sai | Na B a forma não muda entre etapas | Escolha | B | Pequeno | Fica de fora (as etapas sobem para o topo, linha 9) |
-| 16 | Alvos grandes no centro durante o arrasto | As favoritas no trilho são alvos de 40 pt para quem arrasta com pressa | Escolha | B | Pequeno | Em aberto: o Gui não citou |
+| 16 | Alvos grandes no centro durante o arrasto | As favoritas no trilho são alvos de 40 pt para quem arrasta com pressa | Escolha | B | Pequeno | Entra (Gui, 12/12), com o trilho ainda aceitando |
 | 17 | Mínimo de 720 pt e Na frente no lugar da janela pequena | Uma forma de janela em vez de duas | Escolha | B | Médio | Fica de fora (a janela pequena continua) |
 | 18 | Folha de confirmação para sobrescrever, uma vez por lote | Um ⌘↩ apressado passa por cima do aviso em telha | Escolha | A e B | Pequeno | Entra |
 | 19 | SF Pro e SF Mono na interface, Fraunces na marca e nos títulos | Nativo, algarismos tabulares e base comum com o Review | Escolha | A e B | Pequeno | Entra |
@@ -91,6 +92,6 @@ Copiadas da página Mudanças do quadro. A coluna "Na 1.0" diz o que vale depois
 ## Pontos para a construção
 
 - A janela mantém a largura da A (quatro colunas, mínimo de 1160 pt na leitura do quadro). A janela estreita de 720 pt da B não entra.
-- A barra de entrega e a decisão no grupo não têm tela desenhada na forma da A. Construir pelas telas da B, encaixadas no centro da A, e conferir no Mac com o Gui antes do merge, por ser visual novo.
+- A barra de entrega, a decisão no grupo e os alvos grandes não têm tela desenhada na forma da A. Construir pelas telas da B, encaixadas no centro da A, e conferir no Mac com o Gui antes do merge, por ser visual novo.
 - Sobrescrever e a folha de confirmação mexem em originais: a mudança pede a revisão de outra família (CLAUDE.md, Fluxo).
 - O que é comum com o Review (casca de Mac, adaptador, visual) não muda sem o Gui. A troca de fonte para SF vale para o Prumo; se o Review deve seguir, é decisão do Gui.
