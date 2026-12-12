@@ -4,7 +4,7 @@ Escolhido pelo Gui em 07/12/2026, no projeto de chats. Artefato: https://claude.
 
 ## Identidade
 
-Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora. Detalhe na página Identidade do mesmo artefato.
+Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora. Detalhe na página Identidade do mesmo artefato. Tipografia trocada em 12/12 por SF Pro, SF Mono e Fraunces (docs/briefs/interface-1-0.md).
 
 ## A base
 

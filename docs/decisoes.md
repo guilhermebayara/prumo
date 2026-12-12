@@ -2,6 +2,25 @@
 
 O que foi decidido e ainda não existe no "a construir". Mais recente primeiro.
 
+## 12/12/2026 (Gui, interface da 1.0)
+
+Nas palavras do Gui:
+
+> Resumo final das decisões de interface do Prumo para a 1.0, fechadas em 12/12. É referência de design para a construção.
+> - Base, proposta A: fica a forma de 07/12 (trilho, barra lateral de lugares, centro, painel à direita). O painel aparece em todas as etapas. As etapas sobem para a linha do topo. A barra lateral ganha o progresso de cada lote, o pendrive ao vivo e Recentes. A janela pequena continua.
+> - Da proposta B: a decisão de cada problema fica dentro do próprio grupo do raio-x. Uma barra de entrega embaixo do centro junta originais, saída e botão principal.
+> - Tipografia: SF Pro na interface, SF Mono nos números, Fraunces na marca e nos títulos grandes.
+> - Sobrescrever: confirmação numa folha do sistema, uma vez por lote. A Lixeira não pede.
+> - Fim da fila em segundo plano: notificação, um salto do Dock e o glifo da barra de menus parado no centro. Com falha, a notificação diz quantos arquivos falharam.
+> - Comum às duas propostas: tela vazia com um alvo só, sugestão de receita dentro do objeto de latão, padrões de Mac, as 12 microinterações e as 20 mudanças da tabela.
+> Quadro: https://claude.ai/artifact/5KPQPFFxu4y3Qui6MsvwD7
+> Proposta A: #page-a, peças da B: #page-b, movimento: #page-movimento, tabela: #page-mudancas (âncoras no mesmo link).
+> O quadro não desenha a mistura de A com B: as duas peças aparecem nas telas da B.
+
+- A tipografia substitui a da identidade Fio de latão de 07/12: saem Inter no texto e JetBrains Mono nos números, entram SF Pro e SF Mono. A Fraunces fica, agora só na marca e nos títulos grandes. Cores, sinais e ícone da identidade não mudam.
+- A tabela do quadro tem linhas que só valem para a B. Pela escolha da A como base, ficam de fora as abas no lugar da barra lateral, o título que substitui a linha de etapas e a janela de 720 pt no lugar da janela pequena. "Alvos grandes no centro durante o arrasto", só da B, não foi citado e fica em aberto até o Gui dizer.
+- As 12 microinterações e as 20 mudanças por escrito, com o que entra na 1.0, em docs/briefs/interface-1-0.md.
+
 ## 10/12/2026 (Gui, Sobrescrever em pendrive exFAT)
 
 - No exFAT, que não tem permuta atômica de arquivos, Sobrescrever no mesmo nome segue com rename e aceita a janela curta em que outro app salva exatamente esse nome no mesmo instante. Escolha do Gui: "A. Aceitar a janela curta". No APFS a troca usa permuta e devolve a foto de outro app. A alternativa recusada mandava o original à Lixeira do pendrive.
@@ -61,6 +80,8 @@ Nas palavras do Gui:
 > Prumo, conceito de telas (07/12). A base é a Bancada com toques das Estações: uma janela com a lista no centro e o painel de ajustes completos à direita, por arquivo e por grupo, pensada para power user. Arquivo avulso é caso de primeira classe e abre direto nos ajustes, com antes e depois. O raio-x é agrupado por motivo, e a linha de etapas no topo só indica onde o lote está. A barra lateral é feita de lugares: Na bancada e Destinos (pendrive ao vivo, Prontos, Cliente), e arrastar o lote para um destino entrega. As receitas ficam numa biblioteca em janela própria (⇧⌘R), e o histórico também (⌘Y). O editor de receita é um formulário com Avançado, e o comando ffmpeg fica recolhido por padrão. Um ajuste feito à mão vale só para o lote, e o histórico oferece salvá-lo como perfil. Link: https://claude.ai/artifact/JFHpiELwsFhq5Db7rBa1m4 (página Telas · Bancada)
 
 Sobre a identidade, nas palavras do Gui: "é a proposta da página Telas · Bancada". Identidade escolhida: a proposta A, Fio de latão, a que a página Telas · Bancada aplica. O prumo como instrumento de ofício, com peso de latão no fio; ícone de prumo de latão sobre fundo azul-noite; latão (#D1A24E e #E8C27C) como cor de destaque; Fraunces nos títulos, Inter no texto e JetBrains Mono nos números. A proposta B, Linha de luz, fica de fora.
+
+A tipografia desta entrada foi substituída em 12/12 (entrada "interface da 1.0"): SF Pro, SF Mono e Fraunces.
 
 Resumo e pontos para a construção em docs/briefs/telas.md. Nada se constrói agora: o Review vem primeiro (mudou na entrada acima).
 
