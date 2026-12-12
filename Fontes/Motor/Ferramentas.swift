@@ -47,17 +47,28 @@ enum Processo {
     /// `silencio`: quanto tempo o processo pode ficar sem escrever nada, em nenhuma das duas
     /// saídas, antes de ser encerrado.
     static func rodar(_ executavel: URL, _ argumentos: [String], silencio: TimeInterval = 120,
+                      video: (leitura: FileHandle, escrita: FileHandle)? = nil,
                       aoLer: (String) -> Void = { _ in }) throws -> Resultado {
         let processo = Process()
         processo.executableURL = executavel
         processo.arguments = argumentos
-        processo.standardInput = FileHandle.nullDevice
         let saida = Pipe()
-        let erros = Pipe()
-        processo.standardOutput = saida
-        processo.standardError = erros
-
         let coletor = Coletor()
+        let erros: Pipe?
+        if let video {
+            // Com fd: o ffmpeg escreve o MP4 na saída padrão e o relê pela entrada
+            // padrão. O progresso chega pelo mesmo cano dos avisos do ffmpeg.
+            processo.standardInput = video.leitura
+            processo.standardOutput = video.escrita
+            processo.standardError = saida
+            erros = nil
+            coletor.fimDosErros()
+        } else {
+            processo.standardInput = FileHandle.nullDevice
+            processo.standardOutput = saida
+            erros = Pipe()
+            processo.standardError = erros
+        }
         saida.fileHandleForReading.readabilityHandler = { handle in
             let dados = handle.availableData
             if dados.isEmpty {
@@ -67,7 +78,7 @@ enum Processo {
                 coletor.juntarSaida(dados)
             }
         }
-        erros.fileHandleForReading.readabilityHandler = { handle in
+        erros?.fileHandleForReading.readabilityHandler = { handle in
             let dados = handle.availableData
             if dados.isEmpty {
                 handle.readabilityHandler = nil
@@ -83,7 +94,7 @@ enum Processo {
             try processo.run()
         } catch {
             saida.fileHandleForReading.readabilityHandler = nil
-            erros.fileHandleForReading.readabilityHandler = nil
+            erros?.fileHandleForReading.readabilityHandler = nil
             throw error
         }
 
@@ -126,7 +137,7 @@ enum Processo {
         let limite = Date.now.addingTimeInterval(1)
         while !coletor.fechou && Date.now < limite { Thread.sleep(forTimeInterval: 0.01) }
         saida.fileHandleForReading.readabilityHandler = nil
-        erros.fileHandleForReading.readabilityHandler = nil
+        erros?.fileHandleForReading.readabilityHandler = nil
         entregarLinhas()
         if !pendente.isEmpty { aoLer(String(decoding: pendente, as: UTF8.self)) }
 
