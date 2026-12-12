@@ -508,18 +508,67 @@ struct VideoTestes {
         #expect(m.nomes(m.disco.pastaDoDiario).isEmpty)
     }
 
-    @Test("Parcial criado pelo caminho numa pasta que tomou o lugar da original também some")
+    @Test("O parcial criado depois da troca da pasta fica na renomeada e some no descarte")
     func parcialNaPastaQueTomouOLugar() throws {
         let m = try Mesa()
         let pasta = m.pasta.appendingPathComponent("Prontos", isDirectory: true)
+        let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
         try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
-        let trabalho = try Temporario(em: pasta, extensao: "mp4")
-        try FileManager.default.moveItem(at: pasta, to: m.pasta.appendingPathComponent("Renomeada", isDirectory: true))
-        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
+        let trabalho = try Temporario(em: pasta, extensao: "mp4") { _ in
+            try FileManager.default.moveItem(at: pasta, to: renomeada)
+            try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: false)
+        }
         #expect(!trabalho.noLugar)
-        try Data("parcial".utf8).write(to: trabalho.url)
+        let parcial = Data("parcial".utf8)
+        try trabalho.arquivo.write(contentsOf: parcial)
+        let criado = renomeada.appendingPathComponent(trabalho.url.lastPathComponent)
+        #expect(try Data(contentsOf: criado) == parcial)
         trabalho.descartar()
         #expect(m.temporarios(pasta).isEmpty)
+        #expect(m.temporarios(renomeada).isEmpty)
+    }
+
+    @Test("Pasta trocada antes da saída do ffmpeg preserva o original e o arquivo alheio")
+    func videoComPastaTrocadaAntesDaSaida() throws {
+        let m = try Mesa()
+        let origem = try m.clipe("clipe.mov", .h264)
+        let antes = try Data(contentsOf: origem)
+        let ficha = try Video.ficha(de: origem)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let renomeada = m.pasta.appendingPathComponent("Renomeada", isDirectory: true)
+        let alheio = Data("vídeo de outra pessoa".utf8)
+        var ocupado: URL?
+        var terminou = false
+        #expect(throws: ErroDoPrumo.conferenciaFalhou) {
+            try Gravacao.converterVideo(origem, ficha: ficha, ajustes: mpeg4, originais: .pastaNova,
+                                        pastaNova: pasta, disco: m.disco, antesDeCriar: { url in
+                try FileManager.default.moveItem(at: pasta, to: renomeada)
+                try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: false)
+                try alheio.write(to: url, options: .withoutOverwriting)
+                ocupado = url
+            }) { fracao in
+                if fracao == 1 { terminou = true }
+            }
+        }
+        let url = try #require(ocupado)
+        #expect(terminou)
+        #expect(try Data(contentsOf: origem) == antes)
+        #expect(try Data(contentsOf: url) == alheio)
+        #expect(m.nomes(pasta) == [url.lastPathComponent])
+        #expect(m.nomes(renomeada).isEmpty)
+    }
+
+    @Test("A segunda passagem do ffmpeg põe o índice antes dos dados do MP4")
+    func faststartPorDescritor() throws {
+        let m = try Mesa()
+        let origem = try m.clipe("clipe.mov", .h264)
+        let pasta = try Gravacao.criarPastaNova(em: m.pasta, idioma: .portugues)
+        let gravado = try Gravacao.converterVideo(origem, ficha: Video.ficha(de: origem), ajustes: telao,
+                                                  originais: .pastaNova, pastaNova: pasta)
+        let dados = try Data(contentsOf: gravado.saida)
+        let indice = try #require(dados.range(of: Data("moov".utf8)))
+        let midia = try #require(dados.range(of: Data("mdat".utf8)))
+        #expect(indice.upperBound <= midia.lowerBound)
     }
 
     @Test("Original encurtado durante a conversão dá original mudado", arguments: [Originais.lixeira, .sobrescrever])

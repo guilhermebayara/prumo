@@ -330,7 +330,7 @@ struct RevisaoDosOriginaisTestes {
         let pasta: URL? = try originais == .pastaNova ? Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues) : nil
         var disco = Disco.real
         disco.escrever = { dados, destino in
-            try dados.prefix(dados.count / 2).write(to: destino)
+            try destino.write(contentsOf: dados.prefix(dados.count / 2))
             throw FalhaDeTeste()
         }
         #expect(throws: ErroDoPrumo.naoGravou) {
@@ -349,7 +349,7 @@ struct RevisaoDosOriginaisTestes {
         let f = try Imagem.ficha(de: url)
         let pasta: URL? = try originais == .pastaNova ? Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues) : nil
         var disco = Disco.real
-        disco.escrever = { dados, destino in try dados.prefix(dados.count / 2).write(to: destino) }
+        disco.escrever = { dados, destino in try destino.write(contentsOf: dados.prefix(dados.count / 2)) }
         #expect(throws: ErroDoPrumo.conferenciaFalhou) {
             try Gravacao.converter(url, ficha: f, ajustes: pequeno, originais: originais, pastaNova: pasta,
                                    gravaveis: Imagem.gravaveis, disco: disco)
@@ -723,6 +723,50 @@ struct MotorDeLoteTestes {
         if reocupado { #expect(try conteudo(url) == Data("ocupante".utf8)) }
     }
 
+    @Test("O descarte preserva o arquivo de mesmo nome na pasta que tomou o lugar da original")
+    func descartePreservaAlheioNaPastaTrocada() throws {
+        let b = try Bancada()
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        let trabalho = try Temporario(em: pasta, extensao: "jpg")
+        try FileManager.default.moveItem(at: pasta, to: b.pasta.appendingPathComponent("Renomeada"))
+        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: false)
+        let alheio = Data("arquivo de outra pessoa".utf8)
+        try alheio.write(to: trabalho.url, options: .withoutOverwriting)
+
+        trabalho.descartar()
+
+        #expect(try conteudo(trabalho.url) == alheio)
+    }
+
+    @Test("O descarte preserva quem ocupou o nome do temporário na própria pasta")
+    func descartePreservaSubstituto() throws {
+        let b = try Bancada()
+        let trabalho = try Temporario(em: b.pasta, extensao: "jpg")
+        let alheio = Data("substituto".utf8)
+        try alheio.write(to: trabalho.url, options: .atomic)
+        try trabalho.arquivo.write(contentsOf: Data("parcial".utf8))
+        #expect(!trabalho.noLugar)
+
+        trabalho.descartar()
+
+        #expect(try conteudo(trabalho.url) == alheio)
+    }
+
+    @Test("A criação do temporário preserva quem chegou primeiro ao nome")
+    func temporarioComNomeOcupado() throws {
+        let b = try Bancada()
+        let alheio = Data("já existia".utf8)
+        var ocupado: URL?
+        #expect(throws: ErroDoPrumo.naoGravou) {
+            try Temporario(em: b.pasta, extensao: "mp4") { url in
+                try alheio.write(to: url, options: .withoutOverwriting)
+                ocupado = url
+            }
+        }
+        let url = try #require(ocupado)
+        #expect(try conteudo(url) == alheio)
+    }
+
     @Test("O descarte acompanha a pasta renomeada durante uma escrita curta")
     func pastaRenomeada() throws {
         let b = try Bancada()
@@ -731,7 +775,7 @@ struct MotorDeLoteTestes {
         let movida = b.pasta.appendingPathComponent("renomeada")
         var disco = Disco.real
         disco.escrever = { dados, temp in
-            try dados.prefix(20).write(to: temp)
+            try temp.write(contentsOf: dados.prefix(20))
             try FileManager.default.moveItem(at: pasta, to: movida)
             throw CocoaError(.fileWriteOutOfSpace)
         }

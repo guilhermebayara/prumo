@@ -23,17 +23,23 @@ public enum Video {
         return ficha
     }
 
-    /// Codifica `origem` em `saida` (que não pode existir) e avisa o progresso de 0 a 1. Se a
+    /// Codifica `origem` no arquivo exclusivo da gravação e avisa o progresso de 0 a 1. Se a
     /// tarefa for cancelada, o ffmpeg é encerrado e o erro é `.paradoNoMeio`.
-    static func codificar(_ origem: URL, para saida: URL, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
+    static func codificar(_ origem: URL, para saida: Temporario, ficha: FichaDeVideo, ajustes: AjustesDeVideo,
                           motivos: [Motivo], progresso: (Double) -> Void) throws(ErroDoPrumo) {
         guard let ffmpeg = Ferramentas.ffmpeg else { throw .semFFmpeg }
-        let argumentos = ComandoDeVideo.argumentos(entrada: origem.path, saida: saida.path, ficha: ficha,
+        // fd: usa a saída padrão, então o progresso vai para o canal de erros.
+        // Sem extensão no destino, o ffmpeg precisa do formato explícito.
+        var argumentos = ComandoDeVideo.argumentos(entrada: origem.path, saida: "fd:", ficha: ficha,
                                                    ajustes: ajustes, motivos: motivos)
+        guard let progressoDoComando = argumentos.firstIndex(of: "pipe:1") else { throw .naoGravou }
+        argumentos[progressoDoComando] = "pipe:2"
+        argumentos.insert(contentsOf: ["-f", "mp4"], at: argumentos.count - 1)
+        let leitura = try saida.abrirParaLeitura()
         let total = max(ficha.duracao, 0.001)
         let resultado: Processo.Resultado
         do {
-            resultado = try Processo.rodar(ffmpeg, argumentos) { linha in
+            resultado = try Processo.rodar(ffmpeg, argumentos, video: (leitura, saida.arquivo)) { linha in
                 // -progress escreve "out_time_us=1234567" a cada meio segundo.
                 guard linha.hasPrefix("out_time_us="), let micro = Double(linha.dropFirst("out_time_us=".count))
                 else { return }
