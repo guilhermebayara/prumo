@@ -723,6 +723,21 @@ struct MotorDeLoteTestes {
         if reocupado { #expect(try conteudo(url) == Data("ocupante".utf8)) }
     }
 
+    @Test("O descarte preserva o arquivo de mesmo nome na pasta que tomou o lugar da original")
+    func descartePreservaAlheioNaPastaTrocada() throws {
+        let b = try Bancada()
+        let pasta = try Gravacao.criarPastaNova(em: b.pasta, idioma: .portugues)
+        let trabalho = try Temporario(em: pasta, extensao: "jpg")
+        try FileManager.default.moveItem(at: pasta, to: b.pasta.appendingPathComponent("Renomeada"))
+        try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: false)
+        let alheio = Data("arquivo de outra pessoa".utf8)
+        try alheio.write(to: trabalho.url, options: .withoutOverwriting)
+
+        trabalho.descartar()
+
+        #expect(try conteudo(trabalho.url) == alheio)
+    }
+
     @Test("O descarte acompanha a pasta renomeada durante uma escrita curta")
     func pastaRenomeada() throws {
         let b = try Bancada()
